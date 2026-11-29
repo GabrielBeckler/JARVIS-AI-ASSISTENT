@@ -1,4 +1,5 @@
 import { LOCAL_TOOL_MODEL, localRequestFor } from "./localTools.js";
+import { isClockQuestion, systemQuestionFor } from "./systemContext.js";
 
 const assistantName = /^(?:(?:ei|hey|oi)[,\s]+)?(?:aurion|jota|j)[,\s:]+/i;
 const webCommand = /^(?:pesquise|busque|procure|consulte)(?:\s+|$)(?:(?:na\s+(?:internet|web)|online)(?:[,\s:]+|$))?(?:sobre(?:\s+|$))?(?=\S|$)/i;
@@ -12,7 +13,11 @@ const localWork = /^(?:traduza|reescreva|revise|formate|resuma|crie|escreva|inve
 const basicQuestion = /^(?:(?:oi|ola|bom dia|boa tarde|boa noite|obrigad[oa]|valeu)[!.?]*$|(?:quem e voce|qual (?:e )?o seu nome|que (?:dia|horas?) (?:e|sao)|qual (?:e )?(?:a data de hoje|o horario agora))\b|quanto e\s+[\d\s+*/.,()%-]+\??$)/i;
 const basicDefinition = /\bo que (?:e|sao)\s+(?:(?:o|a|os|as|um|uma)\s+)?(?:memoria ram|memoria|ram|vram|cpu|gpu|processador)\b/i;
 const followUp = /^(?:e\s+(?!o que e\b)|(?:isso|ele|ela)\s+|ja\s+(?:saiu|lancou)\b|tem\s+(?:para|pra)\b)/i;
-const credential = /\b(?:ollama_api_key|api[_ -]?key|senha|token de acesso|chave api|cpf)\b\s*(?:=|:|\u00e9\s)/i;
+const credential = /\b(?:ollama_api_key|api[_ -]?key|senha|token de acesso|chave api|cpf)\b\s*(?:=|:|e\s)/i;
+const privateReference = /[\\/]|\b(?:meus?|minhas?|neste|nesta|desse|dessa|deste|desta)\s+(?:arquivos?|pastas?|projetos?|conversas?|contas?|documentos?|relatorios?|dados?|codigo)\b|\b[\p{L}\p{N}_.-]+\.(?:txt|md|pdf|docx?|xlsx?|od[ts]|json|sqlite|csv|log|conf|ya?ml)\b/iu;
+const publicRelease = /\b(?:ultim[ao]s?|mais recente|lancamento|versao (?:atual|recente))\b/i;
+const publicPlatforms = /\b(?:fedora|ubuntu|debian|arch linux|windows|macos|kde plasma|gnome)\b/i;
+const fedoraRelease = "Fedora Linux latest stable release Fedora KDE download announced site:fedoramagazine.org";
 const sourcesMarker = "\n\n<!-- aurion:web-sources -->\n";
 
 function normalize(text) {
@@ -39,8 +44,7 @@ function previousWebTopic(messages) {
     const question = completed[index - 1];
     if (answer.role !== "assistant" || answer.model === LOCAL_TOOL_MODEL || question.model === LOCAL_TOOL_MODEL || !webSourcesMarkdown(answer.content) || question.role !== "user") break;
     const text = cleanQuestion(question.content);
-    const query = explicitQuery(text) ?? text;
-    if (query && !followUp.test(normalize(query))) return query;
+    if (!followUp.test(normalize(text))) return searchQueryFor(text);
   }
   return undefined;
 }
@@ -49,11 +53,23 @@ function previousWebTopic(messages) {
  * @param {string} message
  * @param {{systemQuestion?: boolean, history?: readonly {role: string, content: string, delivery?: string, model?: string}[]}} [options]
  */
-export function searchQueryFor(message, { systemQuestion = false, history = [] } = {}) {
+export function searchQueryFor(message, { systemQuestion, history = [] } = {}) {
   const text = cleanQuestion(message);
-  if (!text || text.length > 500 || /[\r\n]/.test(text) || credential.test(text) || localRequestFor(text)) return undefined;
   const query = normalize(text);
-  if (offlineOnly.test(query)) return undefined;
+  if (!text || text.length > 500 || credential.test(query) || offlineOnly.test(query) || localRequestFor(text)) return undefined;
+  const localSystem = systemQuestionFor(text, history);
+  if ((localSystem?.platform || localSystem?.desktop) && publicRelease.test(query)) {
+    const product = query.match(publicPlatforms)?.[0];
+    if (product) return /^fedora$/i.test(product) ? fedoraRelease : `versão estável mais recente ${product}`;
+  }
+  if (systemQuestion === true || localSystem || isClockQuestion(text)) {
+    // A mixed turn can share a self-contained public question. Local clauses and tool data stay on the computer.
+    const clauses = text.split(/(?:[?;\n]+|\s+e\s+(?=(?:qual|quais|como|quando|onde|quem|quanto|pesquise|busque)\b))/i);
+    return clauses.map((part) => part.trim()).filter((part) => part && part !== text && !followUp.test(normalize(part)))
+      .map((part) => searchQueryFor(part)).find(Boolean);
+  }
+  if (privateReference.test(query) || /[\r\n]/.test(text)) return undefined;
+  if (/^qual (?:e )?a (?:(?:ultima|atual) versao|versao (?:mais recente|atual|estavel mais recente)) (?:do |de )?fedora(?: linux)?[?!. ]*$/i.test(query)) return fedoraRelease;
   const explicit = explicitQuery(text);
   if (explicit !== undefined) {
     return !localRequest.test(query) || explicitWeb.test(query) ? explicit || undefined : undefined;
@@ -69,7 +85,6 @@ export function searchQueryFor(message, { systemQuestion = false, history = [] }
   }
   if (explicitWeb.test(query)) return text;
   if (researchTopic.test(query)) return text;
-  if (systemQuestion) return undefined;
   if (basicDefinition.test(query)) return undefined;
   if (factualQuestion.test(query)) return text;
   return undefined;
@@ -77,6 +92,8 @@ export function searchQueryFor(message, { systemQuestion = false, history = [] }
 
 /** @param {string} answer @param {{title: string, url: string}[]} [sources] */
 export function appendWebSources(answer, sources = []) {
+  const marker = answer.indexOf(sourcesMarker);
+  if (marker !== -1) answer = answer.slice(0, marker);
   if (!sources.length) return answer;
   const links = sources.map(({ title, url }, index) => {
     const label = (title || new URL(url).hostname).replace(/[\\[\]<>*_&]/g, "\\$&");

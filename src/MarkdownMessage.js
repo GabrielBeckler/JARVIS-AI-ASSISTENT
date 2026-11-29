@@ -32,11 +32,11 @@ const components = {
   pre: ({ children }) => createElement("pre", { tabIndex: 0, "aria-label": "Bloco de código" }, children),
 };
 
-export function MarkdownMessage({ content }) {
+export function MarkdownMessage({ content, allowLinks = true }) {
   return createElement(ReactMarkdown, {
     children: content,
     skipHtml: true,
-    urlTransform: safeMarkdownUrl,
+    urlTransform: allowLinks ? safeMarkdownUrl : () => undefined,
     components,
   });
 }

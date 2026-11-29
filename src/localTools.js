@@ -52,8 +52,12 @@ function clarification(action) {
   return "O que devo procurar? Informe o nome do arquivo ou da pasta.";
 }
 
-const absolutePath = /^(?:`(\/[^\r\n]*?)`|"(\/[^\r\n]*?)"|'(\/[^\r\n]*?)'|(\/[^\r\n]*))$/u;
-const pathFrom = (text) => text?.trim().match(absolutePath)?.slice(1).find((value) => value !== undefined);
+function pathFrom(text) {
+  const operand = text?.trim().replace(/[?!]$/u, "");
+  const quoted = operand?.match(/^(["'`])([^\r\n]*)\1$/u);
+  const value = quoted?.[2] ?? operand;
+  return value && /^(?:\/|~(?:\/|$))[^\r\n]*$/u.test(value) ? value : undefined;
+}
 
 const openKinds = {
   arquivo: "file", documento: "file", item: undefined,
@@ -82,7 +86,10 @@ function openingRequest(text) {
     };
   }
   const kind = target.match(/^(arquivo|documento|item|pasta|diret[oó]rio|imagem|foto|pdf|v[ií]deo)(?:\s+|[.!?]*$)/i);
-  if (!kind) return null;
+  if (!kind) {
+    const fileName = findFileName(target);
+    return fileName ? { intent: { action: "open_item", targetKind: "file" }, reference: { mode: "name", name: fileName } } : null;
+  }
   target = target.slice(kind[0].length).trim();
   const targetKind = openKinds[normalize(kind[1])];
   const intent = { action: "open_item", targetKind };
@@ -107,7 +114,7 @@ export function localRequestFor(input, pendingChoice) {
   const opening = openingRequest(text);
   if (opening) return opening;
 
-  const explicit = text.match(/^(leia|ler|liste|listar|encontre|procure|busque|localize|abra|abrir)\s+(?:(?:o|a)\s+)?(?:(?:arquivo|pasta|projeto)\s+)?(.+)$/i);
+  const explicit = text.match(/^(?:(?:por favor,?|me)\s+)?(leia|ler|liste|listar|encontre|procure|busque|localize|onde (?:est[aá]|fica)|abra|abrir)\s+(?:(?:o|a)\s+)?(?:(?:arquivo|pasta|diret[oó]rio|projeto)\s+)?(.+)$/i);
   if (explicit) {
     const verb = explicit[1].toLowerCase();
     const opening = ["abra", "abrir"].includes(verb);
@@ -159,7 +166,9 @@ export function localActionFor(input) {
   if (action === "search" && /\b(?:na internet|na web|online)\b/i.test(lower)) return null;
 
   let searchRoot = findSearchRoot(text);
-  const fileName = findFileName(text);
+  const fileName = findFileName(text) ?? (action === "read_file"
+    ? text.match(/\barquivo\s+(.+?)(?=\s+(?:do|da|no|na|em)\s+(?:meu |minha )?(?:projeto|pasta|diret[oó]rio)\b|$)/i)?.[1]?.replace(trailing, "").trim()
+    : undefined);
   let projectName = findProjectName(text, searchRoot);
 
   if (action === "open_project") {

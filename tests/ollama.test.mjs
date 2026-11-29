@@ -5,12 +5,11 @@ import { createLocalChatInstructions, isModelInstalled, limitChatContext, resolv
 
 const emptyConversation = (id) => ({ id, title: "Nova conversa", updatedAt: 1, messages: [] });
 
-test("shares the local date and the limits of external knowledge with the model", () => {
-  const instructions = createLocalChatInstructions(new Date(2026, 10, 27, 12));
+test("shares limits of external knowledge and treats current tool readings as authoritative", () => {
+  const instructions = createLocalChatInstructions();
   assert.equal(instructions.role, "system");
-  assert.match(instructions.content, /27 de novembro de 2026/);
-  assert.match(instructions.content, /sem acesso à web/);
-  assert.match(instructions.content, /não puder confirmar/);
+  assert.match(instructions.content, /não puder ser confirmado/);
+  assert.match(instructions.content, /fonte de verdade/);
 });
 
 test("recognizes Ollama model tags and reports a missing selection", () => {

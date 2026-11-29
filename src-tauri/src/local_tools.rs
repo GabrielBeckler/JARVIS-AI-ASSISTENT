@@ -327,13 +327,18 @@ fn selected_path(request: &LocalToolRequest) -> Result<Option<PathBuf>, String> 
     let Some(text) = request.selected_path.as_deref() else {
         return Ok(None);
     };
-    let path = PathBuf::from(text);
-    if !path.is_absolute() {
-        return Err("Informe um caminho absoluto.".into());
-    }
-    fs::metadata(&path)
-        .map_err(|error| format!("Não foi possível acessar {}: {error}", display_path(&path)))?;
+    let path = explicit_path(text)?.ok_or("Informe um caminho absoluto ou relativo à pasta pessoal com ~/.")?;
+    fs::metadata(&path).map_err(|error| path_error(&path, error))?;
     Ok(Some(path))
+}
+
+fn path_error(path: &Path, error: std::io::Error) -> String {
+    let name = display_path(path);
+    match error.kind() {
+        std::io::ErrorKind::NotFound => format!("O caminho não foi encontrado: {name}."),
+        std::io::ErrorKind::PermissionDenied => format!("O Fedora negou acesso a {name}."),
+        _ => format!("Não foi possível acessar {name}: {error}"),
+    }
 }
 
 fn project_candidates(request: &LocalToolRequest, root: &Path) -> (Vec<LocalEntry>, bool, bool) {
@@ -387,29 +392,30 @@ fn found_path(path: &Path) -> LocalToolResult {
 }
 
 fn inspect_path(request: &LocalToolRequest) -> LocalToolResult {
-    let (status, message) = match selected_path(request) {
+    let selected = selected_path(request);
+    let path = selected.as_ref().ok().and_then(|path| path.as_deref());
+    let (status, message) = match &selected {
         Ok(Some(path)) if path.is_file() => (
             "clarification",
             format!(
                 "Encontrei o arquivo {}. Você quer que eu leia? Para confirmar, envie “Leia {}”.",
-                display_path(&path),
-                display_path(&path)
+                display_path(path),
+                display_path(path)
             ),
         ),
         Ok(Some(path)) if path.is_dir() => (
             "clarification",
             format!(
-                "Encontrei a pasta {}. Você quer listar o conteúdo ou abri-la no VS Code? Envie o pedido com o caminho.",
-                display_path(&path)
+                "Encontrei a pasta {}. Você quer listar o conteúdo ou abri-la? Envie o pedido com o caminho.",
+                display_path(path)
             ),
         ),
         Ok(_) => ("error", "Informe o caminho de um arquivo ou pasta.".into()),
-        Err(error) => ("error", error),
+        Err(error) => ("error", error.clone()),
     };
     let mut result = LocalToolResult::new("inspect_path", status, message);
     if status == "clarification" {
-        if let Some(path) = request.selected_path.as_deref() {
-            let path = Path::new(path);
+        if let Some(path) = path {
             result.results.push(entry(path, if path.is_dir() { "directory" } else { "file" }));
         }
     }
@@ -530,22 +536,27 @@ fn search(request: &LocalToolRequest) -> LocalToolResult {
 }
 
 fn list_directory_at(target: &Path) -> LocalToolResult {
-    if !target.is_dir() { return LocalToolResult::new("list_directory", "error", format!("A pasta não existe ou não pode ser acessada: {}", display_path(target))); }
-    let read = match fs::read_dir(target) { Ok(items) => items, Err(error) => return LocalToolResult::new("list_directory", "error", format!("Não foi possível listar {}: {error}", display_path(target))) };
+    let read = match fs::read_dir(target) {
+        Ok(items) => items,
+        Err(error) => return LocalToolResult::new("list_directory", "error", path_error(target, error)),
+    };
     let mut items = Vec::new();
     let mut denied = false;
-    for item in read {
+    let mut limited = false;
+    let started = Instant::now();
+    for (index, item) in read.enumerate() {
+        if index >= MAX_VISITED || started.elapsed() >= SEARCH_BUDGET || items.len() == MAX_LISTING {
+            limited = true;
+            break;
+        }
         let item = match item { Ok(item) => item, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => { denied = true; continue; }, Err(_) => continue };
         let kind = match item.file_type() { Ok(kind) => kind, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => { denied = true; continue; }, Err(_) => continue };
         if !kind.is_dir() && !kind.is_file() { continue; }
         items.push(entry(&item.path(), if kind.is_dir() { "directory" } else { "file" }));
-        if items.len() > MAX_LISTING { break; }
     }
     items.sort_by(|a, b| normalized(&a.path).cmp(&normalized(&b.path)).then_with(|| a.path.cmp(&b.path)));
-    let truncated = items.len() > MAX_LISTING;
-    items.truncate(MAX_LISTING);
-    let mut result = LocalToolResult::new("list_directory", "success", format!("Conteúdo de {} ({} item(ns) mostrado(s)){}{}:", display_path(target), items.len(), if truncated { "; lista limitada a 100 itens" } else { "" }, if denied { "; alguns itens foram omitidos por permissão negada" } else { "" }));
-    result.path = Some(display_path(target)); result.results = items; result.truncated = truncated || denied; result
+    let mut result = LocalToolResult::new("list_directory", "success", format!("Conteúdo de {} ({} item(ns) mostrado(s)){}{}:", display_path(target), items.len(), if limited { "; a listagem atingiu o limite" } else { "" }, if denied { "; alguns itens foram omitidos por permissão negada" } else { "" }));
+    result.path = Some(display_path(target)); result.results = items; result.truncated = limited || denied; result
 }
 
 fn matches_download_filter(path: &Path, filter: DownloadFilter) -> bool {
@@ -650,18 +661,18 @@ fn read_file_at(path: &Path) -> LocalToolResult {
         return LocalToolResult::new(
             "read_file",
             "error",
-            format!("Não foi possível ler {}: {error}", display_path(path)),
+            path_error(path, error),
         );
     }
     let count = bytes.len();
     let truncated = count > MAX_READ_BYTES;
     bytes.truncate(count.min(MAX_READ_BYTES));
-    if bytes.contains(&0) {
+    if bytes.starts_with(b"%PDF-") || bytes.contains(&0) {
         return LocalToolResult::new(
             "read_file",
             "error",
             format!(
-                "{} parece ser um arquivo binário; não exibi o conteúdo.",
+                "Formato não suportado para leitura de texto: {}. Você pode pedir para abrir o arquivo no aplicativo padrão.",
                 display_path(path)
             ),
         );
@@ -952,7 +963,11 @@ fn find_open_candidates(root: &Path, name: &str, kind: Option<TargetKind>) -> (V
 fn open_local_item(request: &LocalToolRequest) -> LocalToolResult {
     let action = action_name(request.action);
     let path = if let Some(path) = &request.selected_path {
-        PathBuf::from(path)
+        match explicit_path(path) {
+            Ok(Some(path)) => path,
+            Ok(None) => return LocalToolResult::new(action, "error", "Informe um caminho absoluto ou relativo à pasta pessoal com ~/."),
+            Err(error) => return LocalToolResult::new(action, "error", error),
+        }
     } else {
         let Some(name) = request.file_name.as_deref().filter(|name| !name.trim().is_empty()) else {
             return LocalToolResult::new(action, "clarification", "Informe o nome ou o caminho completo do item.");
@@ -982,14 +997,10 @@ fn open_local_item(request: &LocalToolRequest) -> LocalToolResult {
 
 fn execute_inner(request: &LocalToolRequest) -> LocalToolResult {
     let action = action_name(request.action);
-    if matches!(request.action, LocalAction::OpenItem | LocalAction::RevealItem) {
-        return open_local_item(request);
-    }
     for (label, value) in [
         ("nome do arquivo", request.file_name.as_deref()),
         ("nome do projeto", request.project_name.as_deref()),
         ("pasta de busca", request.search_root.as_deref()),
-        ("caminho selecionado", request.selected_path.as_deref()),
     ] {
         if value.is_some_and(|value| value.len() > 240) {
             return LocalToolResult::new(
@@ -999,13 +1010,16 @@ fn execute_inner(request: &LocalToolRequest) -> LocalToolResult {
             );
         }
     }
+    if request.selected_path.as_ref().is_some_and(|path| path.len() > 4096) {
+        return LocalToolResult::new(action, "error", "O caminho informado excede 4096 bytes.");
+    }
     match request.action {
         LocalAction::Search => search(request),
         LocalAction::ListDirectory => list_directory(request),
         LocalAction::ReadFile => read_file(request),
         LocalAction::OpenProject => open_project(request),
         LocalAction::InspectPath => inspect_path(request),
-        LocalAction::OpenItem | LocalAction::RevealItem => unreachable!(),
+        LocalAction::OpenItem | LocalAction::RevealItem => open_local_item(request),
     }
 }
 
@@ -1022,6 +1036,39 @@ mod tests {
 
     fn request(action: LocalAction, file: Option<&str>, project: Option<&str>, root: Option<&Path>, selected: Option<&Path>) -> LocalToolRequest {
         LocalToolRequest { action, file_name: file.map(str::to_owned), project_name: project.map(str::to_owned), search_root: root.map(|path| path.to_string_lossy().into_owned()), selected_path: selected.map(|path| path.to_string_lossy().into_owned()), downloads: None, file_filter: None, recursive: None, target_kind: None }
+    }
+
+    #[test]
+    fn reports_missing_files_and_permission_denied_for_local_listings() {
+        let temp = tempfile::tempdir().unwrap();
+        let missing = temp.path().join("ausente.txt");
+        let result = execute(request(LocalAction::ReadFile, None, None, None, Some(&missing)));
+        assert_eq!(result.status, "error");
+        assert!(result.message.contains("não foi encontrado"));
+
+        let restricted = temp.path().join("restrito");
+        fs::create_dir(&restricted).unwrap();
+        fs::set_permissions(&restricted, fs::Permissions::from_mode(0o000)).unwrap();
+        let result = execute(request(LocalAction::ListDirectory, None, None, None, Some(&restricted)));
+        let restricted_read = fs::read_dir(&restricted);
+        fs::set_permissions(&restricted, fs::Permissions::from_mode(0o700)).unwrap();
+        if restricted_read.is_err() {
+            assert_eq!(result.status, "error");
+            assert!(result.message.contains("negou acesso"));
+        }
+        let error = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(path_error(&restricted, error).contains("negou acesso"));
+    }
+
+    #[test]
+    fn reports_utf8_only_pdf_as_unsupported_for_text_reading() {
+        let temp = tempfile::tempdir().unwrap();
+        let pdf = temp.path().join("documento.pdf");
+        fs::write(&pdf, "%PDF-1.7\n%%EOF").unwrap();
+        let result = execute(request(LocalAction::ReadFile, None, None, None, Some(&pdf)));
+        assert_eq!(result.status, "error");
+        assert!(result.message.contains("Formato não suportado"));
+        assert!(result.content.is_none());
     }
 
     #[test]

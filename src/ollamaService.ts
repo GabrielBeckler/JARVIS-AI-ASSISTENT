@@ -61,8 +61,12 @@ export function streamOllamaChat(
   keepAlive: string,
   onContent: (content: string) => void,
   webQuery?: string,
+  onGenerating?: () => void,
 ): OllamaRequest {
-  const onEvent = new Channel<{ content: string }>((event) => onContent(event.content));
+  const onEvent = new Channel<{ type: "content"; content: string } | { type: "generating" }>((event) => {
+    if (event.type === "content") onContent(event.content);
+    else onGenerating?.();
+  });
   return {
     completion: invoke<OllamaChatCompletion>("ollama_chat", { baseUrl, model, messages, think, requestId, keepAlive, onEvent, webQuery }),
   };

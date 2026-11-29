@@ -153,13 +153,13 @@ O React chama comandos assíncronos Tauri; o backend Rust faz as requisições p
 
 ## Pesquisa na web
 
-O Aurion busca fontes automaticamente para perguntas sobre fatos externos, lançamentos, notícias e versões públicas. Pergunte **“Como está o lançamento do GTA VI?”** para testar. Perguntas sobre o próprio computador, traduções e textos a editar seguem pelo fluxo local. **“Pesquise sobre…”** também aciona a busca. Quando a resposta anterior teve fontes, uma continuação curta como **“E no PC?”** pode reaproveitar o assunto da pesquisa.
+O J busca fontes automaticamente para perguntas sobre fatos externos, lançamentos, notícias e versões públicas. Pergunte **“Como está o lançamento do GTA VI?”** para testar. **“Pesquise sobre…”** também aciona a busca. Quando a resposta anterior teve fontes, uma continuação curta como **“E no PC?”** pode reaproveitar o assunto da pesquisa.
 
-O serviço online recebe a consulta e devolve até três fontes. O Aurion gera a resposta na máquina e mostra os links abaixo dela. A interface indica antes do envio quando a consulta vai para o Ollama. A pesquisa precisa de conexão e de um serviço configurado. Quando a busca falha, o Aurion informa o erro e permite tentar novamente.
+Perguntas sobre a data e o horário usam o relógio do sistema. Perguntas sobre o computador usam uma nova leitura da mesma coleta que alimenta o dashboard. O espaço disponível é consultado com `df` para os sistemas de arquivos de `/` e da pasta pessoal, que podem compartilhar o mesmo volume. Em uma comparação como **“Minha versão do Fedora é a mais recente?”**, o J consulta a versão instalada e pesquisa a versão pública separadamente. Só os termos públicos da pesquisa vão ao buscador. O Ollama local recebe as evidências e a interface mostra até três fontes abaixo da resposta. Quando a busca falha, o J informa o erro e permite tentar novamente.
 
 ### SearXNG local sem chave do Ollama
 
-O Aurion usa o SearXNG quando `AURION_SEARXNG_URL` aponta para uma instância no seu computador. O SearXNG recebe a consulta e a encaminha aos buscadores habilitados. A geração da resposta segue no Ollama local.
+O endereço padrão do SearXNG é `http://127.0.0.1:8888`. Para usar outra porta local, defina `AURION_SEARXNG_URL` no ambiente do processo que inicia o J. O SearXNG encaminha a consulta aos buscadores habilitados. A geração da resposta segue no Ollama local.
 
 No Fedora, instale o Podman se precisar, com `sudo dnf install podman`. Configure a instância e inicie o contêiner:
 
@@ -190,12 +190,14 @@ Depois que o serviço iniciar, teste a busca e abra o Aurion:
 curl -fsS -G 'http://127.0.0.1:8888/search' \
   --data-urlencode 'q=Fedora Linux' --data 'format=json'
 
-AURION_SEARXNG_URL=http://127.0.0.1:8888 npm run tauri dev
+npm run tauri dev
 ```
 
 Se o contêiner já existir e estiver parado, use `podman start aurion-searxng`. Se o JSON vier com poucos ou nenhum resultado, teste outra consulta e confira os motores da instância pelo endereço local.
 
 ### Serviço de busca do Ollama
+
+Quando `OLLAMA_API_KEY` estiver configurada no ambiente do aplicativo, a integração existente usa a busca do Ollama por padrão. Para selecionar o SearXNG nesse ambiente, defina também `AURION_SEARXNG_URL`.
 
 Crie uma chave em [Ollama](https://ollama.com/settings/keys) e execute o comando abaixo na pasta do projeto. Cole a chave quando o terminal pedir e pressione Enter. A digitação fica oculta. O aplicativo lê a chave pelo ambiente do backend.
 

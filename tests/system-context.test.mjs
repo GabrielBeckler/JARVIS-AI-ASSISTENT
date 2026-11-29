@@ -1,73 +1,188 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSystemContextPrompt, isSystemQuestion } from "../src/systemContext.js";
+import { createRequestContext, isCurrentRequest } from "../src/chat.js";
+import { planChatRequest, prepareChatRequest } from "../src/chatRequest.js";
+import { isClockQuestion, isSystemQuestion, readSystemClock, systemEvidence, systemQuestionFor } from "../src/systemContext.js";
 
 const metric = (value, unit, reason = null) => ({ value, unit, reason });
+const bytes = (gib) => metric(gib * 1_073_741_824, "bytes");
 const snapshot = {
   timestampMs: 1_000,
-  platformName: "Fedora Linux",
+  platformName: "Fedora Linux 44 (KDE Plasma Desktop Edition)",
+  desktopEnvironment: "KDE",
+  sessionType: "wayland",
   cpu: { name: "CPU local", nameReason: null, usagePercent: metric(22.3, "%") },
   memory: {
-    usedBytes: metric(8 * 1_073_741_824, "bytes"),
-    totalBytes: metric(16 * 1_073_741_824, "bytes"),
+    usedBytes: bytes(8),
+    totalBytes: bytes(16),
     usedPercent: metric(50, "%"),
     speedMtS: metric(null, "MT/s", "EDAC sem dados"),
   },
   gpu: {
     name: "GPU local", nameReason: null, usagePercent: metric(17, "%"),
-    vramUsedBytes: metric(2 * 1_073_741_824, "bytes"),
-    vramTotalBytes: metric(4 * 1_073_741_824, "bytes"),
+    vramUsedBytes: bytes(2), vramTotalBytes: bytes(4),
   },
   temperatures: { cpuCelsius: metric(65, "°C"), gpuCelsius: metric(58.5, "°C") },
+  storage: [{ label: "Sistema (/)", totalBytes: bytes(500), availableBytes: bytes(120) }],
+  battery: [{ name: "BAT0", chargePercent: metric(56, "%"), status: "Discharging" }],
+  network: [{ interface: "wlan0", estado: "up", link: true }],
 };
 
-test("detects computer questions and system-related temperature follow-ups", () => {
-  assert.equal(isSystemQuestion("Como está o desempenho do meu computador?"), true);
-  assert.equal(isSystemQuestion("E a temperatura?", [{ role: "user", content: "Como está meu computador?" }]), true);
-  assert.equal(isSystemQuestion("Qual é a temperatura?", [{ role: "assistant", content: "A GPU do computador está em uso." }]), true);
-  assert.equal(isSystemQuestion("E a temperatura?", []), false);
-  assert.equal(isSystemQuestion("Qual é o modelo da minha GPU?"), true);
-  assert.equal(isSystemQuestion("Qual temperatura para assar pão?"), false);
+const user = (content) => ({ role: "user", content, delivery: "sent" });
+const systemData = (prepared, label) => {
+  const line = prepared.messages[0].content.split("\n").find((line) => line.startsWith(label));
+  return JSON.parse(line.slice(line.indexOf("(JSON): ") + 8));
+};
+
+test("routes clock questions locally and samples the OS clock afresh for each turn", async () => {
+  const moments = [
+    ["2026-11-30T01:15:20Z", "America/Sao_Paulo", "2026-11-29", "22:15:20", "GMT-03:00"],
+    ["2027-01-01T01:08:03Z", "Asia/Kathmandu", "2027-01-01", "06:53:03", "GMT+05:45"],
+    ["2027-07-01T10:00:00Z", "America/New_York", "2027-07-01", "06:00:00", "GMT-04:00"],
+  ];
+  for (const [index, prompt] of ["Que dia é hoje?", "Que horas são?", "Em que ano estamos?"].entries()) {
+    const [instant, zone, date, time, offset] = moments[index];
+    const plan = planChatRequest(prompt, []);
+    assert.deepEqual(plan, { clock: true, system: null, webQuery: undefined });
+    const prepared = await prepareChatRequest(prompt, [], plan, {
+      dictated: false, isCurrent: () => true,
+      clock: () => readSystemClock(() => new Date(instant), zone),
+      getSnapshot: () => assert.fail("clock questions do not require a hardware snapshot"),
+    });
+    const reading = systemData(prepared, "Relógio do sistema");
+    assert.equal(reading.dataLocal, date);
+    assert.equal(reading.horarioLocal, time);
+    assert.equal(reading.deslocamentoUTC, offset);
+    assert.equal(reading.fusoHorario, new Intl.DateTimeFormat("pt-BR", { timeZone: zone }).resolvedOptions().timeZone);
+    assert.match(prepared.messages[0].content, /data e o horário coletados são reais.*além/);
+    assert.match(prepared.messages[0].content, /não trate esses valores como simulação/);
+    assert.equal(prepared.think, false);
+  }
+  assert.equal(isClockQuestion("Que horas são em Buenos Aires?"), false);
+  assert.match(readSystemClock(() => new Date(NaN)).falha, /Não foi possível/);
+  assert.match(readSystemClock(() => new Date(), "Fuso/Inexiste").falha, /fuso/);
 });
 
-test("keeps hardware definitions out of the system snapshot flow, including imperfect dictation", () => {
-  const history = [{ role: "user", content: "Como está o desempenho do meu computador?" }];
-  assert.equal(isSystemQuestion("Ei, Aurion, quero que você me fale o que é uma memória RAM em apenas uma frase simples.", history), false);
-  assert.equal(isSystemQuestion("E é a hora que você me faz o que é uma memória, apenas uma frase simples.", history), false);
-  assert.equal(isSystemQuestion("Quanto de memória RAM tem no meu computador?", history), true);
-});
-
-test("grounds installed Fedora questions without treating public Fedora releases as local", () => {
-  const question = "Qual a versão do Fedora você está mesmo?";
-  assert.equal(isSystemQuestion(question), true);
-  assert.equal(isSystemQuestion("Qual a última versão do Fedora?"), false);
+test("routes installed Fedora, public release and mixed comparisons through the real request builder", async () => {
+  let calls = 0;
+  const options = {
+    dictated: false, isCurrent: () => true,
+    getSnapshot: async () => { calls += 1; return { ...snapshot, timestampMs: Date.now() }; },
+  };
+  const installed = "Qual Fedora está instalado?";
+  const publicRelease = "Qual é a versão mais recente do Fedora?";
+  const comparison = "Minha versão do Fedora é a mais recente?";
+  const localPlan = planChatRequest(installed, []);
+  assert.equal(localPlan.system.platform, true);
+  assert.equal(localPlan.webQuery, undefined);
+  const local = await prepareChatRequest(installed, [], localPlan, options);
+  const reading = systemData(local, "Leitura do computador");
+  assert.equal(reading.especificacoes.sistemaOperacional, snapshot.platformName);
+  assert.match(reading.coletaUTC, /T.+Z$/);
+  assert.equal(calls, 1);
+  assert.equal(isSystemQuestion("Qual a versão do Fedora você está mesmo?"), true);
   assert.equal(isSystemQuestion("Qual a versão do Aurion instalada?"), false);
-  assert.equal(createSystemContextPrompt(question, { platformName: "Fedora Linux 44 (KDE Plasma Desktop Edition)" }),
-    "Sistema operacional instalado, lido de /etc/os-release: Fedora Linux 44 (KDE Plasma Desktop Edition).\nPara a pergunta atual, responda com esse nome exato.");
-  assert.match(createSystemContextPrompt(question, null), /indisponível/);
+
+  const publicPlan = planChatRequest(publicRelease, []);
+  assert.equal(publicPlan.system, null);
+  assert.match(publicPlan.webQuery, /Fedora.*site:fedoramagazine\.org/);
+  await prepareChatRequest(publicRelease, [], publicPlan, options);
+  assert.equal(calls, 1);
+
+  const privateHistory = [user("Leia /home/pessoa/privado.txt"), { role: "assistant", content: "segredo local", model: "ferramenta local" }];
+  const mixedPlan = planChatRequest(comparison, privateHistory);
+  assert.equal(mixedPlan.system.platform, true);
+  assert.equal(mixedPlan.webQuery, publicPlan.webQuery);
+  const mixed = await prepareChatRequest(comparison, privateHistory, mixedPlan, options);
+  assert.match(mixed.messages[0].content, /identifique a leitura do computador e a informação da web/);
+  assert.equal(systemData(mixed, "Leitura do computador").especificacoes.sistemaOperacional, snapshot.platformName);
+  assert.equal(calls, 2);
+  assert.doesNotMatch(JSON.stringify(mixed), /segredo local/);
 });
 
-test("includes current relevant hardware fields, units, sample time, and N/D without inventing values", () => {
-  const prompt = createSystemContextPrompt("Como está o desempenho do meu computador?", snapshot, { now: 1_100 });
-  assert.match(prompt, /Coletado em 1970-01-01T00:00:01\.000Z/);
-  assert.match(prompt, /Uso da CPU: 22\.3 %/);
-  assert.match(prompt, /RAM usada\/total: 8\.00 GiB \/ 16\.00 GiB; uso: 50 %/);
-  assert.match(prompt, /GPU: GPU local/);
-  assert.match(prompt, /Temperatura da GPU: 58\.5 °C/);
-  assert.match(prompt, /N\/D \(EDAC sem dados\)/);
+test("routes a GPU follow-up in the same conversation and refreshes only the relevant temperature", async () => {
+  const gpuQuestion = "Qual é minha placa de vídeo?";
+  const temperature = "E a temperatura?";
+  const history = [user(gpuQuestion)];
+  const options = {
+    dictated: true, isCurrent: () => true,
+    getSnapshot: async () => ({ ...snapshot, timestampMs: Date.now() }),
+  };
+  const gpu = await prepareChatRequest(gpuQuestion, [], planChatRequest(gpuQuestion, []), options);
+  assert.equal(systemData(gpu, "Leitura do computador").especificacoes.gpu, "GPU local");
+  const plan = planChatRequest(temperature, history);
+  assert.equal(plan.webQuery, undefined);
+  const next = await prepareChatRequest(temperature, history, plan, {
+    ...options,
+    getSnapshot: async () => ({
+      ...snapshot, timestampMs: Date.now(),
+      temperatures: { ...snapshot.temperatures, gpuCelsius: metric(60, "°C") },
+    }),
+  });
+  assert.deepEqual(systemData(next, "Leitura do computador").leiturasInstantaneas, { temperaturaGPU: "60 °C" });
+  assert.equal(isSystemQuestion(temperature, []), false);
+  assert.equal(isSystemQuestion(temperature, [...history, user("Oi")]), false);
+  assert.equal(systemQuestionFor("E o uso?", [...history, user(temperature)]).gpu, true);
+  assert.equal(isSystemQuestion("Qual temperatura para assar pão?", history), false);
+  assert.equal(isSystemQuestion("Jota, me fale o que é uma memória RAM em uma frase.", history), false);
 });
 
-test("a follow-up temperature query includes a fresh reading and identifies stale data", () => {
-  const prompt = createSystemContextPrompt("E a temperatura?", snapshot, { now: 7_000 });
-  assert.match(prompt, /A amostra está desatualizada/);
-  assert.match(prompt, /Temperatura da CPU: 65 °C/);
-  assert.match(prompt, /Temperatura da GPU: 58\.5 °C/);
-  assert.doesNotMatch(prompt, /^RAM usada\/total:/m);
+test("uses fresh relevant measurements and withholds dynamic values from a stale sample", () => {
+  const fields = systemQuestionFor("Como está o desempenho do meu computador?");
+  const fresh = systemEvidence(fields, snapshot, 1_100);
+  assert.equal(fresh.coletaUTC, "1970-01-01T00:00:01.000Z");
+  assert.equal(fresh.especificacoes.ambienteGrafico, "KDE");
+  assert.equal(fresh.especificacoes.ramTotal, "16.00 GiB");
+  assert.equal(fresh.especificacoes.velocidadeRAM, "N/D (EDAC sem dados)");
+  assert.equal(fresh.leiturasInstantaneas.usoCPU, "22.3 %");
+  assert.equal(fresh.leiturasInstantaneas.temperaturaGPU, "58.5 °C");
+  assert.equal(fresh.leiturasInstantaneas.armazenamento[0].disponivel, "120.00 GiB");
+  assert.equal(fresh.leiturasInstantaneas.bateria[0].carga, "56 %");
+  assert.equal(fresh.leiturasInstantaneas.rede[0].link, true);
+  assert.equal(systemQuestionFor("Quanto espaço livre tenho?").storage, true);
+
+  const stale = systemEvidence(fields, snapshot, 7_000);
+  assert.match(stale.estadoDaAmostra, /amostra está desatualizada/);
+  assert.equal(stale.especificacoes.gpu, "GPU local");
+  assert.match(stale.leiturasInstantaneas.temperaturaGPU, /N\/D/);
+  assert.doesNotMatch(JSON.stringify(stale), /58\.5|120\.00|56 %/);
+  assert.match(systemEvidence(fields, null).falha, /coleta local desta pergunta falhou/i);
+  const missing = systemEvidence(fields, { ...snapshot, battery: null, network: null }, 1_100);
+  assert.match(missing.leiturasInstantaneas.bateria, /N\/D/);
+  assert.match(missing.leiturasInstantaneas.rede, /N\/D/);
 });
 
-test("a system collection failure explicitly forbids guessed values", () => {
-  const prompt = createSystemContextPrompt("Como está o desempenho do computador?", null, { collectionFailed: true });
-  assert.match(prompt, /coleta local desta pergunta falhou/i);
-  assert.match(prompt, /não use valores presumidos/i);
-  assert.doesNotMatch(prompt, /Uso da CPU:/);
+test("uses the same tool routing for sent text and dictation and preserves fast voice mode", async () => {
+  const prompt = "Explique como está o desempenho do meu computador.";
+  const plan = planChatRequest(prompt, []);
+  const options = { isCurrent: () => true, getSnapshot: async () => { throw new Error("coleta simulada indisponível"); } };
+  const typed = await prepareChatRequest(prompt, [], plan, { ...options, dictated: false });
+  const dictated = await prepareChatRequest(prompt, [], plan, { ...options, dictated: true });
+  assert.deepEqual(typed.messages, dictated.messages);
+  assert.match(systemData(dictated, "Leitura do computador").falha, /coleta local/);
+  assert.equal(typed.think, undefined);
+  assert.equal(dictated.think, false);
+});
+
+test("keeps collection bound to the origin across a conversation switch and discards a cancelled request", async () => {
+  const question = "Qual Fedora está instalado?";
+  const active = new Map([["origin", "req-1"]]);
+  const start = () => {
+    let resolve;
+    const collecting = new Promise((done) => { resolve = done; });
+    const request = createRequestContext("origin", "req-1", "qwen3.5:4b");
+    const prepared = prepareChatRequest(question, [], planChatRequest(question, []), {
+      dictated: false, getSnapshot: () => collecting,
+      isCurrent: () => isCurrentRequest(active, request.conversationId, request.requestId),
+    });
+    return { prepared, resolve };
+  };
+  const first = start();
+  active.set("another", "req-2");
+  first.resolve(snapshot);
+  assert.equal(systemData(await first.prepared, "Leitura do computador").especificacoes.sistemaOperacional, snapshot.platformName);
+  const cancelled = start();
+  active.delete("origin");
+  cancelled.resolve(snapshot);
+  assert.equal(await cancelled.prepared, null);
 });

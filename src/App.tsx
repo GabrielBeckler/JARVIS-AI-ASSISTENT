@@ -1,6 +1,7 @@
 import { type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { appendAssistantOnce, captureScrollPosition, createRequestContext, exportConversationMarkdown, getConversationDraft, isCurrentRequest, removeConversation, renameConversationTitle, restoreConversations, restoreScrollTop, setConversationDraft, updateConversationFlags, updateMessage, type StoredConversation } from "./chat.js";
-import { createLocalChatInstructions, isModelInstalled, limitChatContext, resolveChatThinking, toChatContext, type StoredMessage } from "./ollama.js";
+import { isModelInstalled, type StoredMessage } from "./ollama.js";
+import { planChatRequest, prepareChatRequest } from "./chatRequest.js";
 import { cancelOllamaChat, executeLocalTool, listOllamaModels, normalizeOllamaError, streamOllamaChat, type LocalIntent, type LocalEntry, type LocalToolResult } from "./ollamaService";
 import { LOCAL_TOOL_MODEL, isSameLocalList, latestLocalContext, localRequestFor, localResultText, resolveLocalReference, type LocalList, type LocalOutput } from "./localTools.js";
 import { ConversationDialog } from "./ConversationDialog";
@@ -8,14 +9,13 @@ import { ConversationMenu } from "./ConversationMenu";
 import { ThemedSelect } from "./ThemedSelect";
 import { useLocalVoice } from "./useLocalVoice";
 import { acknowledgeWakeTranscript, useWakeWord } from "./useWakeWord";
-import { appendWebSources, searchQueryFor, webSourcesMarkdown, withoutWebSources } from "./webSearch.js";
+import { appendWebSources, webSourcesMarkdown, withoutWebSources } from "./webSearch.js";
 import { MarkdownMessage } from "./MarkdownMessage.js";
 import { LocalToolMessage } from "./LocalToolMessage.js";
 import { SystemDashboard } from "./SystemDashboard";
 import { exportMarkdownFile, initializeChatStore, persistChatStore } from "./chatStore";
 import { dashboardTabs, nextDashboardTab } from "./dashboardTabs.js";
 import { getSystemSnapshot } from "./systemMonitor";
-import { createSystemContextPrompt, isSystemQuestion } from "./systemContext.js";
 import { calculateComposerSize } from "./composerSizing.js";
 import { copyResponseText } from "./clipboard.js";
 import { sanitizeExportFilename } from "./exportFilename.js";
@@ -31,7 +31,7 @@ type Panel = "system" | "ai" | "project";
 type ServiceStatus = "checking" | "available" | "unavailable";
 type ModelStatus = "checking" | "missing" | "ready" | "unknown";
 type ChatStoreStatus = "checking" | "ready" | "failed";
-type StreamState = { webSearch: boolean; localStatus?: string; requestId: string; content: string; model: string; createdAt: number; startedAt: number; firstContentMs: number | null };
+type StreamState = { phase?: string; webSearch: boolean; requestId: string; content: string; model: string; createdAt: number; startedAt: number; firstContentMs: number | null };
 type CopyFeedback = { label: string; failed: boolean };
 type RenameDialogState = { conversationId: string; value: string };
 type LocalChoice = { intent: LocalIntent; entries: LocalEntry[]; list?: LocalList };
@@ -146,9 +146,7 @@ function App() {
   const dictatedQuestions = useRef(new Set<string>());
   const openedResult = useRef(new Map<string, { entry: LocalEntry; afterMessageId?: string }>());
   const pendingLocalMessage = [...active.messages].reverse().find((message) => message.id && localChoices[message.id]);
-  const draftSendsWebQuery = !localRequestFor(draft) && Boolean(searchQueryFor(draft, {
-    systemQuestion: isSystemQuestion(draft, toChatContext(active.messages)), history: active.messages,
-  }));
+  const draftSendsWebQuery = !localRequestFor(draft) && Boolean(planChatRequest(draft, active.messages).webQuery);
   const acceptDictation = useCallback((id: string, text: string) => {
     dictatedDrafts.current.add(id);
     setDraftsByConversation((drafts) => {
@@ -671,14 +669,11 @@ function App() {
 
     const requestContext = createRequestContext(conversation.id, crypto.randomUUID(), model);
     const { conversationId, requestId, model: requestedModel } = requestContext;
-    const history = toChatContext(conversation.messages.filter((message) => message.id !== retrying?.id));
-    const currentQuestion: StoredMessage = { role: "user", content };
-    const systemQuestion = isSystemQuestion(content, history);
-    const searchHistory = retrying
+    const history = retrying
       ? conversation.messages.slice(0, conversation.messages.indexOf(retrying))
       : conversation.messages;
-    const webQuery = localIntent ? undefined : searchQueryFor(content, { systemQuestion, history: searchHistory });
-    const needsSystemContext = !webQuery && systemQuestion;
+    const plan = localIntent ? null : planChatRequest(content, history);
+    const isCurrent = () => isCurrentRequest(activeRequestsRef.current, conversationId, requestId);
     const now = Date.now();
     const startedAt = performance.now();
     if (readAnswer) voice.startReply(conversationId, requestId);
@@ -702,7 +697,15 @@ function App() {
       open_project: "Abrindo projeto", open_item: "Abrindo item", reveal_item: "Mostrando item na pasta",
       read_file: "Lendo arquivo", list_directory: "Listando arquivos", search: "Procurando arquivos", inspect_path: "Verificando caminho",
     })[localIntent.action];
-    setStreamingByConversation((items) => ({ ...items, [conversationId]: { webSearch: Boolean(webQuery), localStatus, requestId, content: "", model: localIntent ? LOCAL_TOOL_MODEL : requestedModel, createdAt: now, startedAt, firstContentMs: null } }));
+    const phase = localStatus || (plan?.system ? "Consultando computador" : plan?.clock ? "Consultando relógio do sistema" : plan?.webQuery ? "Pesquisando na web" : undefined);
+    setStreamingByConversation((items) => ({ ...items, [conversationId]: { phase, webSearch: Boolean(plan?.webQuery), requestId, content: "", model: localIntent ? LOCAL_TOOL_MODEL : requestedModel, createdAt: now, startedAt, firstContentMs: null } }));
+    const setPhase = (phase?: string) => {
+      if (!isCurrent()) return;
+      setStreamingByConversation((items) => {
+        const stream = items[conversationId];
+        return stream?.requestId === requestId ? { ...items, [conversationId]: { ...stream, phase } } : items;
+      });
+    };
     setErrorsByConversation((items) => { const next = { ...items }; delete next[conversationId]; return next; });
     if (!retrying && !localSelection) setDraftsByConversation((drafts) => setConversationDraft(drafts, conversationId, ""));
     setConversations((items) => (items.length ? items : [conversation]).map((item) => {
@@ -724,6 +727,7 @@ function App() {
         let { selectedPath } = localRequest;
         let result: LocalToolResult | null = null;
         let explanation = intent.clarification;
+        let requestedIntent = intent;
         let listToCheck = choicePath ? choice?.list : undefined;
         let entryToOpen = chosen;
         if (choicePath && !chosen && (intent.action === "open_item" || intent.action === "reveal_item")) {
@@ -735,7 +739,10 @@ function App() {
           const recent = lastOpened && lastOpened.afterMessageId === conversation.messages[conversation.messages.length - 1]?.id
             ? lastOpened.entry : lastToolItem;
           const resolved = resolveLocalReference(reference, intent.targetKind, list, recent);
-          if ("message" in resolved) explanation = resolved.message;
+          if ("message" in resolved) {
+            if (reference.mode === "name" && !list?.truncated) requestedIntent = { ...intent, fileName: reference.name };
+            else explanation = resolved.message;
+          }
           else {
             listToCheck = "entry" in resolved && resolved.entry === recent ? undefined : list;
             if ("entry" in resolved) {
@@ -759,7 +766,7 @@ function App() {
         }
         if (!explanation && !result) {
           const request = entryToOpen && (intent.action === "open_item" || intent.action === "reveal_item")
-            ? { ...intent, targetKind: entryToOpen.kind } : intent;
+            ? { ...requestedIntent, targetKind: entryToOpen.kind } : requestedIntent;
           result = await executeLocalTool(request, selectedPath);
         }
         if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
@@ -792,24 +799,15 @@ function App() {
         }
         return;
       }
-      let systemContext = "";
-      if (needsSystemContext) {
-        try {
-          const snapshot = await getSystemSnapshot();
-          systemContext = createSystemContextPrompt(content, snapshot);
-        } catch {
-          systemContext = createSystemContextPrompt(content, null, { collectionFailed: true });
-        }
-      }
-      if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
-      const instructions = createLocalChatInstructions(undefined, Boolean(webQuery));
-      if (systemContext) instructions.content += `\n\n${systemContext}`;
-      const requestMessages = limitChatContext([instructions, ...history, currentQuestion], webQuery ? 7_500 : undefined);
+      if (!plan) return;
+      const prepared = await prepareChatRequest(content, history, plan, { dictated: readAnswer, getSnapshot: () => getSystemSnapshot(true), isCurrent });
+      if (!prepared || !isCurrent()) return;
+      setPhase(plan.webQuery ? "Pesquisando na web" : undefined);
       const request = streamOllamaChat(
         ollamaBaseUrl,
         requestedModel,
-        requestMessages,
-        webQuery ? false : resolveChatThinking(content, readAnswer),
+        prepared.messages,
+        prepared.think,
         requestId,
         keepAlive,
         (fragment) => {
@@ -818,11 +816,12 @@ function App() {
           if (readAnswer) voice.appendReply(requestId, fragment);
           setStreamingByConversation((items) => {
             const previous = items[conversationId];
-            if (previous && previous.requestId !== requestId) return items;
-            return { ...items, [conversationId]: { webSearch: Boolean(webQuery), requestId, content: `${previous?.content ?? ""}${fragment}`, model: requestedModel, createdAt: now, startedAt, firstContentMs: previous?.firstContentMs ?? null } };
+            if (previous?.requestId !== requestId) return items;
+            return { ...items, [conversationId]: { ...previous, content: previous.content + fragment } };
           });
         },
-        webQuery,
+        plan.webQuery,
+        () => setPhase(),
       );
       const completion = await request.completion;
       if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
@@ -903,9 +902,11 @@ function App() {
     setRequestState(conversationId, null);
     firstContentVisibleRef.current.delete(requestId);
     setStreamingByConversation((items) => { const next = { ...items }; delete next[conversationId]; return next; });
-    setErrorsByConversation((items) => ({ ...items, [conversationId]: stream?.content
-      ? "Geração cancelada. O trecho parcial foi preservado como incompleto e não será enviado ao modelo."
-      : "Geração cancelada antes do primeiro trecho de texto." }));
+    setErrorsByConversation((items) => ({
+      ...items, [conversationId]: stream?.content
+        ? "Geração cancelada. O trecho parcial foi preservado como incompleto e não será enviado ao modelo."
+        : "Geração cancelada antes do primeiro trecho de texto."
+    }));
     setConversations((items) => {
       let next = updateMessage(items, conversationId, items.find((item) => item.id === conversationId)?.messages.find((message) => message.requestId === requestId && message.role === "user")?.id ?? "", { delivery: "failed" });
       if (stream?.content) {
@@ -1004,35 +1005,35 @@ function App() {
           </div>}
           {conversationNotice && <p className="conversation-notice" role="status" aria-live="polite">{conversationNotice}</p>}
           {sections.map(([section, sectionItems]) => <section className="conversation-group" key={section}>
-          <div className="section-label">{section[0] + section.slice(1).toLocaleLowerCase("pt-BR")}</div>
-          {sectionItems.length ? orderConversations(sectionItems, sidebarPreferences.sorting, sidebarPreferences.manualOrder).slice(0, section === "RECENTES" && !search && sidebarPreferences.sorting === "updated" ? 8 : sectionItems.length).map((conversation, sectionIndex, visibleSection) => {
-            const title = conversation.title ?? "Conversa sem título";
-            const sectionIds = visibleSection.map((item) => item.id);
-            return <div key={conversation.id} className="conversation-entry" draggable={sidebarPreferences.sorting === "manual"} onDragStart={(event) => { draggedConversationRef.current = conversation.id; event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", conversation.id); }} onDragOver={(event) => { if (sidebarPreferences.sorting === "manual") event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); const sourceId = draggedConversationRef.current ?? event.dataTransfer.getData("text/plain"); if (sourceId) { dropSidebarConversation(sourceId, conversation.id, sectionItems); suppressSelectionAfterDragRef.current = true; window.setTimeout(() => { suppressSelectionAfterDragRef.current = false; }, 0); } draggedConversationRef.current = null; }} onDragEnd={() => { draggedConversationRef.current = null; }}>
-              <button type="button" onClick={() => { if (suppressSelectionAfterDragRef.current) return; setActiveId(conversation.id); }} className={`conversation-link ${conversation.id === activeId ? "selected" : ""}`} title={title} aria-current={conversation.id === activeId ? "true" : undefined} aria-label={`Abrir conversa: ${title}`}>
-                <Icon name="chat" size={15} /><span>{title}</span>
-              </button>
-              <button type="button" data-conversation-menu-trigger={conversation.id} className="conversation-rename" aria-haspopup="menu"
-                aria-expanded={conversationMenuId === conversation.id}
-                onClick={(event) => setConversationMenu(conversationMenuId === conversation.id ? null : { id: conversation.id, anchor: event.currentTarget })}
-                disabled={chatStoreStatus === "checking"} aria-label={`Ações da conversa: ${title}`} title={`Ações: ${title}`}>
-                <Icon name="more" size={16} />
-              </button>
-              {conversationMenu?.id === conversation.id && <ConversationMenu anchor={conversationMenu.anchor} label={`Ações para ${title}`} onDismiss={dismissConversationMenu}>
-                <button role="menuitem" tabIndex={-1} onClick={() => { setConversationMenu(null); startRenameConversation(conversation); }}>Renomear</button>
-                <button role="menuitem" tabIndex={-1} onClick={() => updateFlags(conversation, { pinned: !conversation.pinned })}>{conversation.pinned ? "Desafixar" : "Fixar"}</button>
-                <button role="menuitem" tabIndex={-1} onClick={() => updateFlags(conversation, { archived: !conversation.archived })}>{conversation.archived ? "Desarquivar" : "Arquivar"}</button>
-                {sidebarPreferences.sorting === "manual" && <>
-                  <button role="menuitem" tabIndex={-1} disabled={sectionIndex === 0} onClick={() => reorderSidebarConversation(conversation.id, sectionItems, -1)}>Mover para cima</button>
-                  <button role="menuitem" tabIndex={-1} disabled={sectionIndex === sectionIds.length - 1} onClick={() => reorderSidebarConversation(conversation.id, sectionItems, 1)}>Mover para baixo</button>
-                </>}
-                <button role="menuitem" tabIndex={-1} onClick={() => void shareConversation(conversation, "copy")}>Copiar conversa</button>
-                <button role="menuitem" tabIndex={-1} onClick={() => void shareConversation(conversation, "export")}>Exportar Markdown</button>
-                <button role="menuitem" tabIndex={-1} disabled title="Indisponível: o app ainda não dispõe de criptografia local para proteger dados em repouso.">Trancar · indisponível</button>
-                <button role="menuitem" tabIndex={-1} className="destructive" onClick={() => { setDeleteDialogId(conversation.id); setConversationMenu(null); }}>Excluir…</button>
-              </ConversationMenu>}
-            </div>;
-          }) : <p className="empty-recent">{section === "TRANCADAS" ? "Nenhuma conversa trancada. A proteção ainda não está disponível." : section === "ARQUIVADAS" ? "Nenhuma conversa arquivada corresponde ao filtro." : section === "FIXADAS" ? "Nenhuma conversa fixada corresponde ao filtro." : "Nenhuma conversa corresponde ao filtro."}</p>}
+            <div className="section-label">{section[0] + section.slice(1).toLocaleLowerCase("pt-BR")}</div>
+            {sectionItems.length ? orderConversations(sectionItems, sidebarPreferences.sorting, sidebarPreferences.manualOrder).slice(0, section === "RECENTES" && !search && sidebarPreferences.sorting === "updated" ? 8 : sectionItems.length).map((conversation, sectionIndex, visibleSection) => {
+              const title = conversation.title ?? "Conversa sem título";
+              const sectionIds = visibleSection.map((item) => item.id);
+              return <div key={conversation.id} className="conversation-entry" draggable={sidebarPreferences.sorting === "manual"} onDragStart={(event) => { draggedConversationRef.current = conversation.id; event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", conversation.id); }} onDragOver={(event) => { if (sidebarPreferences.sorting === "manual") event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); const sourceId = draggedConversationRef.current ?? event.dataTransfer.getData("text/plain"); if (sourceId) { dropSidebarConversation(sourceId, conversation.id, sectionItems); suppressSelectionAfterDragRef.current = true; window.setTimeout(() => { suppressSelectionAfterDragRef.current = false; }, 0); } draggedConversationRef.current = null; }} onDragEnd={() => { draggedConversationRef.current = null; }}>
+                <button type="button" onClick={() => { if (suppressSelectionAfterDragRef.current) return; setActiveId(conversation.id); }} className={`conversation-link ${conversation.id === activeId ? "selected" : ""}`} title={title} aria-current={conversation.id === activeId ? "true" : undefined} aria-label={`Abrir conversa: ${title}`}>
+                  <Icon name="chat" size={15} /><span>{title}</span>
+                </button>
+                <button type="button" data-conversation-menu-trigger={conversation.id} className="conversation-rename" aria-haspopup="menu"
+                  aria-expanded={conversationMenuId === conversation.id}
+                  onClick={(event) => setConversationMenu(conversationMenuId === conversation.id ? null : { id: conversation.id, anchor: event.currentTarget })}
+                  disabled={chatStoreStatus === "checking"} aria-label={`Ações da conversa: ${title}`} title={`Ações: ${title}`}>
+                  <Icon name="more" size={16} />
+                </button>
+                {conversationMenu?.id === conversation.id && <ConversationMenu anchor={conversationMenu.anchor} label={`Ações para ${title}`} onDismiss={dismissConversationMenu}>
+                  <button role="menuitem" tabIndex={-1} onClick={() => { setConversationMenu(null); startRenameConversation(conversation); }}>Renomear</button>
+                  <button role="menuitem" tabIndex={-1} onClick={() => updateFlags(conversation, { pinned: !conversation.pinned })}>{conversation.pinned ? "Desafixar" : "Fixar"}</button>
+                  <button role="menuitem" tabIndex={-1} onClick={() => updateFlags(conversation, { archived: !conversation.archived })}>{conversation.archived ? "Desarquivar" : "Arquivar"}</button>
+                  {sidebarPreferences.sorting === "manual" && <>
+                    <button role="menuitem" tabIndex={-1} disabled={sectionIndex === 0} onClick={() => reorderSidebarConversation(conversation.id, sectionItems, -1)}>Mover para cima</button>
+                    <button role="menuitem" tabIndex={-1} disabled={sectionIndex === sectionIds.length - 1} onClick={() => reorderSidebarConversation(conversation.id, sectionItems, 1)}>Mover para baixo</button>
+                  </>}
+                  <button role="menuitem" tabIndex={-1} onClick={() => void shareConversation(conversation, "copy")}>Copiar conversa</button>
+                  <button role="menuitem" tabIndex={-1} onClick={() => void shareConversation(conversation, "export")}>Exportar Markdown</button>
+                  <button role="menuitem" tabIndex={-1} disabled title="Indisponível: o app ainda não dispõe de criptografia local para proteger dados em repouso.">Trancar · indisponível</button>
+                  <button role="menuitem" tabIndex={-1} className="destructive" onClick={() => { setDeleteDialogId(conversation.id); setConversationMenu(null); }}>Excluir…</button>
+                </ConversationMenu>}
+              </div>;
+            }) : <p className="empty-recent">{section === "TRANCADAS" ? "Nenhuma conversa trancada. A proteção ainda não está disponível." : section === "ARQUIVADAS" ? "Nenhuma conversa arquivada corresponde ao filtro." : section === "FIXADAS" ? "Nenhuma conversa fixada corresponde ao filtro." : "Nenhuma conversa corresponde ao filtro."}</p>}
           </section>)}
         </div>
         <div className="sidebar-bottom">
@@ -1086,12 +1087,12 @@ function App() {
                   {message.role === "assistant" ? <div className="assistant-markdown">
                     {message.model === LOCAL_TOOL_MODEL && message.id && localOutputs[message.id]
                       ? <LocalToolMessage
-                          result={localOutputs[message.id].result}
-                          onOpen={(entry) => void openResultPath(active, entry)}
-                          onChoose={localChoices[message.id] ? (entry) => void sendMessage(undefined, undefined, { messageId: message.id!, path: entry.path }) : undefined}
-                          choosingDisabled={Boolean(activeRequestId)}
-                        />
-                      : <MarkdownMessage content={message.model === LOCAL_TOOL_MODEL ? message.content : withoutWebSources(message.content)} />}
+                        result={localOutputs[message.id].result}
+                        onOpen={(entry) => void openResultPath(active, entry)}
+                        onChoose={localChoices[message.id] ? (entry) => void sendMessage(undefined, undefined, { messageId: message.id!, path: entry.path }) : undefined}
+                        choosingDisabled={Boolean(activeRequestId)}
+                      />
+                      : <MarkdownMessage content={message.model === LOCAL_TOOL_MODEL ? message.content : withoutWebSources(message.content)} allowLinks={message.model === LOCAL_TOOL_MODEL || !webSourcesMarkdown(message.content)} />}
                     {message.model !== LOCAL_TOOL_MODEL && <MarkdownMessage content={webSourcesMarkdown(message.content)} />}
                   </div> : <p>{message.content}</p>}
                   {message.role === "assistant" && <div className="message-actions">
@@ -1104,62 +1105,62 @@ function App() {
                   {message.role === "user" && message.delivery === "failed" && <button className="retry-message" onClick={() => void sendMessage(undefined, message.id)} disabled={Boolean(activeRequestId)}>Tentar novamente</button>}
                 </div>
               </article>)}
-              {activeRequestId && activeStream?.requestId === activeRequestId && <article className="message-row assistant"><div className="message-avatar assistant"><Icon name="spark" size={15} /></div><div className="message-content"><div className="message-author"><span className="message-author-name">J</span><span>{activeStream.model} · {messageTime(activeStream.createdAt)}</span></div>{activeStream.content ? <div className="assistant-markdown"><MarkdownMessage content={activeStream.content} /></div> : activeStream.localStatus ? <p role="status">{activeStream.localStatus}…</p> : activeStream.webSearch ? <p role="status">Buscando fontes e preparando a resposta…</p> : <div className="typing-indicator"><i /><i /><i /></div>}{activeStream.content && <div className="message-actions"><button type="button" className="copy-response" aria-label="Copiar resposta" title="Copiar resposta" onClick={() => void copyResponse(activeStream.requestId, activeStream.content)}><Icon name="copy" size={14} /><span>Copiar resposta</span></button>{copyFeedbackByKey[activeStream.requestId] && <span className={`copy-feedback ${copyFeedbackByKey[activeStream.requestId].failed ? "failed" : ""}`} role={copyFeedbackByKey[activeStream.requestId].failed ? "alert" : "status"} aria-live="polite">{copyFeedbackByKey[activeStream.requestId].label}</span>}</div>}<div className="response-metrics">Primeiro texto: {activeStream.firstContentMs == null ? durationLabel(Math.max(0, clockNow - activeStream.startedAt)) + " · aguardando" : durationLabel(activeStream.firstContentMs)} · Total: {durationLabel(Math.max(0, clockNow - activeStream.startedAt))} · Velocidade: N/D</div></div></article>}
+              {activeRequestId && activeStream?.requestId === activeRequestId && <article className="message-row assistant"><div className="message-avatar assistant"><Icon name="spark" size={15} /></div><div className="message-content"><div className="message-author"><span className="message-author-name">J</span><span>{activeStream.model} · {messageTime(activeStream.createdAt)}</span></div>{activeStream.content ? <div className="assistant-markdown"><MarkdownMessage content={activeStream.content} allowLinks={!activeStream.webSearch} /></div> : activeStream.phase ? <p role="status">{activeStream.phase}…</p> : <div className="typing-indicator"><i /><i /><i /></div>}{activeStream.content && <div className="message-actions"><button type="button" className="copy-response" aria-label="Copiar resposta" title="Copiar resposta" onClick={() => void copyResponse(activeStream.requestId, activeStream.content)}><Icon name="copy" size={14} /><span>Copiar resposta</span></button>{copyFeedbackByKey[activeStream.requestId] && <span className={`copy-feedback ${copyFeedbackByKey[activeStream.requestId].failed ? "failed" : ""}`} role={copyFeedbackByKey[activeStream.requestId].failed ? "alert" : "status"} aria-live="polite">{copyFeedbackByKey[activeStream.requestId].label}</span>}</div>}<div className="response-metrics">Primeiro texto: {activeStream.firstContentMs == null ? durationLabel(Math.max(0, clockNow - activeStream.startedAt)) + " · aguardando" : durationLabel(activeStream.firstContentMs)} · Total: {durationLabel(Math.max(0, clockNow - activeStream.startedAt))} · Velocidade: N/D</div></div></article>}
               <div className="message-end" />
             </div>
           )}
           {(chatStoreError || chatStoreWarning) && <div className={`notice-banner ${chatStoreError ? "storage-error" : "storage-warning"}`} role={chatStoreError ? "alert" : "status"}><span>!</span><p>{chatStoreError ? `Banco SQLite de conversas indisponível: ${chatStoreError}. As conversas continuam no armazenamento local do navegador.` : chatStoreWarning}</p></div>}
           {errorsByConversation[active.id] && <div className="notice-banner" role="alert"><span aria-hidden="true">!</span><p>{errorsByConversation[active.id]}</p><button onClick={() => setErrorsByConversation((items) => { const next = { ...items }; delete next[active.id]; return next; })}>Fechar</button></div>}
           <div className="composer-area">
-          {showJumpToLatest && active.messages.length > 0 && <button type="button" className="jump-to-latest" onClick={jumpToLatest} aria-label="Voltar ao final da conversa" title="Voltar ao final da conversa"><Icon name="chevron" size={14} /><span>Mensagens recentes</span></button>}
-          <div className="composer-wrap">
-            <form className="composer" onSubmit={sendMessage}>
-              <textarea ref={textarea} rows={1} value={draft} onChange={(event) => updateActiveDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendMessage(); } }} placeholder="Pergunte qualquer coisa ao J..." aria-label="Mensagem" aria-describedby="composer-hint" />
-              <div className="composer-bottom">
-                <div className="composer-tools">
-                  <button type="button" className="voice-button" data-stage={voiceStage}
-                    disabled={chatStoreStatus === "checking" || voiceStage === "stopping"}
-                    aria-label={voiceStage === "recording" ? "Encerrar gravação e transcrever" : voiceBusy ? "Interromper operação de voz" : "Gravar mensagem"}
-                    title={voiceStage === "recording" ? "Encerrar gravação e transcrever" : voiceBusy ? "Interromper operação de voz" : "Gravar mensagem"}
-                    onClick={() => {
-                      if (voiceStage === "recording") void voice.finishCapture();
-                      else if (voiceBusy) voice.stop();
-                      else void voice.startCapture();
-                    }}>
-                    <Icon name={voiceBusy ? "stop" : "mic"} size={16} />
-                  </button>
-                  <label className="voice-choice">Voz
-                    <select aria-label="Escolher voz" value={voice.voiceName} onChange={(event) => voice.changeVoice(event.target.value)}>
-                      <option value="faber">Faber</option>
-                      <option value="cadu">Cadu</option>
-                      <option value="edresson">Edresson</option>
-                    </select>
-                  </label>
-                  <label className="voice-volume" title="Volume aplicado ao próximo trecho de voz">
-                    <Icon name="speaker" size={15} />
-                    <input type="range" min={0} max={100} step={1} value={voice.volume}
-                      aria-label="Volume da voz do J" aria-valuetext={`${voice.volume}%`}
-                      onChange={(event) => voice.changeVolume(event.currentTarget.valueAsNumber)} />
-                    <span>{voice.volume}%</span>
-                  </label>
-                  <span className="composer-hint" id="composer-hint">Enter para enviar <span>·</span> Shift + Enter para nova linha</span>
+            {showJumpToLatest && active.messages.length > 0 && <button type="button" className="jump-to-latest" onClick={jumpToLatest} aria-label="Voltar ao final da conversa" title="Voltar ao final da conversa"><Icon name="chevron" size={14} /><span>Mensagens recentes</span></button>}
+            <div className="composer-wrap">
+              <form className="composer" onSubmit={sendMessage}>
+                <textarea ref={textarea} rows={1} value={draft} onChange={(event) => updateActiveDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendMessage(); } }} placeholder="Pergunte qualquer coisa ao J..." aria-label="Mensagem" aria-describedby="composer-hint" />
+                <div className="composer-bottom">
+                  <div className="composer-tools">
+                    <button type="button" className="voice-button" data-stage={voiceStage}
+                      disabled={chatStoreStatus === "checking" || voiceStage === "stopping"}
+                      aria-label={voiceStage === "recording" ? "Encerrar gravação e transcrever" : voiceBusy ? "Interromper operação de voz" : "Gravar mensagem"}
+                      title={voiceStage === "recording" ? "Encerrar gravação e transcrever" : voiceBusy ? "Interromper operação de voz" : "Gravar mensagem"}
+                      onClick={() => {
+                        if (voiceStage === "recording") void voice.finishCapture();
+                        else if (voiceBusy) voice.stop();
+                        else void voice.startCapture();
+                      }}>
+                      <Icon name={voiceBusy ? "stop" : "mic"} size={16} />
+                    </button>
+                    <label className="voice-choice">Voz
+                      <select aria-label="Escolher voz" value={voice.voiceName} onChange={(event) => voice.changeVoice(event.target.value)}>
+                        <option value="faber">Faber</option>
+                        <option value="cadu">Cadu</option>
+                        <option value="edresson">Edresson</option>
+                      </select>
+                    </label>
+                    <label className="voice-volume" title="Volume aplicado ao próximo trecho de voz">
+                      <Icon name="speaker" size={15} />
+                      <input type="range" min={0} max={100} step={1} value={voice.volume}
+                        aria-label="Volume da voz do J" aria-valuetext={`${voice.volume}%`}
+                        onChange={(event) => voice.changeVolume(event.currentTarget.valueAsNumber)} />
+                      <span>{voice.volume}%</span>
+                    </label>
+                    <span className="composer-hint" id="composer-hint">Enter para enviar <span>·</span> Shift + Enter para nova linha</span>
+                  </div>
+                  {activeRequestId ? <button type="button" className="send-button cancel-generation" onClick={() => cancelGeneration(active.id, activeRequestId)} aria-label="Parar geração" title="Parar geração"><Icon name="stop" size={15} /></button> : <button className={`send-button ${draft.trim() ? "ready" : ""}`} type="submit" disabled={!draft.trim() || chatStoreStatus === "checking"} aria-label="Enviar mensagem" title="Enviar mensagem"><Icon name="send" size={16} /></button>}
                 </div>
-                {activeRequestId ? <button type="button" className="send-button cancel-generation" onClick={() => cancelGeneration(active.id, activeRequestId)} aria-label="Parar geração" title="Parar geração"><Icon name="stop" size={15} /></button> : <button className={`send-button ${draft.trim() ? "ready" : ""}`} type="submit" disabled={!draft.trim() || chatStoreStatus === "checking"} aria-label="Enviar mensagem" title="Enviar mensagem"><Icon name="send" size={16} /></button>}
-              </div>
-              {voice.state.stage === "error" ? <p className="voice-feedback voice-error" role="alert">{voiceNote}</p> :
-                <div className="voice-feedback" role="status">{voiceNote || (draft.trim() && dictatedDrafts.current.has(active.id) ? "Revise a transcrição e envie para ouvir a resposta." : "")}</div>}
-              {wake.snapshot && <div className="wake-bar">
-                <button type="button" disabled={wake.updating} aria-pressed={wake.snapshot.enabled}
-                  onClick={() => void wake.configure({ enabled: !wake.snapshot?.enabled })}>
-                  {wake.snapshot.enabled ? "Pausar escuta por Jota" : "Ativar escuta por Jota"}
-                </button>
-                <span role={wake.snapshot.stage === "error" || wake.error ? "alert" : "status"}>{wake.error || wake.label}</span>
-                {wake.snapshot.enabled && wake.snapshot.stage === "error" && <button type="button" disabled={wake.updating}
-                  onClick={() => void wake.configure({ enabled: true })}>Tentar de novo</button>}
-              </div>}
-            </form>
-            <p className="privacy-note"><span className="lock-icon">⌑</span> {draftSendsWebQuery ? "A consulta será enviada a um buscador. A resposta é gerada no computador." : "As conversas são processadas localmente no seu computador."}</p>
-          </div>
+                {voice.state.stage === "error" ? <p className="voice-feedback voice-error" role="alert">{voiceNote}</p> :
+                  <div className="voice-feedback" role="status">{voiceNote || (draft.trim() && dictatedDrafts.current.has(active.id) ? "Revise a transcrição e envie para ouvir a resposta." : "")}</div>}
+                {wake.snapshot && <div className="wake-bar">
+                  <button type="button" disabled={wake.updating} aria-pressed={wake.snapshot.enabled}
+                    onClick={() => void wake.configure({ enabled: !wake.snapshot?.enabled })}>
+                    {wake.snapshot.enabled ? "Pausar escuta por Jota" : "Ativar escuta por Jota"}
+                  </button>
+                  <span role={wake.snapshot.stage === "error" || wake.error ? "alert" : "status"}>{wake.error || wake.label}</span>
+                  {wake.snapshot.enabled && wake.snapshot.stage === "error" && <button type="button" disabled={wake.updating}
+                    onClick={() => void wake.configure({ enabled: true })}>Tentar de novo</button>}
+                </div>}
+              </form>
+              <p className="privacy-note"><span className="lock-icon">⌑</span> {draftSendsWebQuery ? "A consulta será enviada a um buscador. A resposta é gerada no computador." : "As conversas são processadas localmente no seu computador."}</p>
+            </div>
           </div>
         </section>
       </main>
@@ -1228,25 +1229,25 @@ function App() {
         </div>
       </aside>
       {renameDialog && renameValidation && <ConversationDialog labelId="rename-dialog-title" onDismiss={closeRenameDialog}>
-          <h2 id="rename-dialog-title">Renomear conversa</h2>
-          <form onSubmit={saveConversationTitle}>
-            <label htmlFor="conversation-title-input">Nome da conversa</label>
-            <input
-              id="conversation-title-input"
-              value={renameDialog.value}
-              onChange={(event) => setRenameDialog((current) => current ? { ...current, value: event.target.value } : current)}
-              aria-invalid={!renameValidation.valid}
-              aria-describedby="conversation-title-count"
-              autoComplete="off"
-            />
-            <p id="conversation-title-count" className={renameValidation.valid ? "rename-title-count" : "rename-title-count invalid"} role="status" aria-live="polite">
-              {renameValidation.count}/120 caracteres{renameValidation.valid ? "" : renameValidation.count === 0 ? " · O nome não pode ficar vazio." : " · Use no máximo 120 caracteres."}
-            </p>
-            <div className="rename-dialog-actions">
-              <button type="button" className="rename-cancel" onClick={closeRenameDialog}>Cancelar</button>
-              <button type="submit" className="rename-save" disabled={!renameValidation.valid}>Salvar nome</button>
-            </div>
-          </form>
+        <h2 id="rename-dialog-title">Renomear conversa</h2>
+        <form onSubmit={saveConversationTitle}>
+          <label htmlFor="conversation-title-input">Nome da conversa</label>
+          <input
+            id="conversation-title-input"
+            value={renameDialog.value}
+            onChange={(event) => setRenameDialog((current) => current ? { ...current, value: event.target.value } : current)}
+            aria-invalid={!renameValidation.valid}
+            aria-describedby="conversation-title-count"
+            autoComplete="off"
+          />
+          <p id="conversation-title-count" className={renameValidation.valid ? "rename-title-count" : "rename-title-count invalid"} role="status" aria-live="polite">
+            {renameValidation.count}/120 caracteres{renameValidation.valid ? "" : renameValidation.count === 0 ? " · O nome não pode ficar vazio." : " · Use no máximo 120 caracteres."}
+          </p>
+          <div className="rename-dialog-actions">
+            <button type="button" className="rename-cancel" onClick={closeRenameDialog}>Cancelar</button>
+            <button type="submit" className="rename-save" disabled={!renameValidation.valid}>Salvar nome</button>
+          </div>
+        </form>
       </ConversationDialog>}
       {deleteDialogId && <ConversationDialog labelId="delete-dialog-title" descriptionId="delete-dialog-description" onDismiss={closeDeleteDialog}>
         <h2 id="delete-dialog-title">Excluir conversa?</h2>

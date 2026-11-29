@@ -80,16 +80,51 @@ pub struct SystemSnapshot {
     pub memory: MemoryMetrics,
     pub gpu: GpuMetrics,
     pub temperatures: TemperatureMetrics,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub details: Option<ComputerDetails>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerDetails {
+    desktop_environment: Option<String>,
+    session_type: Option<String>,
+    storage: Vec<StorageReading>,
+    battery: Option<Vec<BatteryReading>>,
+    network: Option<Vec<NetworkReading>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageReading {
+    label: &'static str,
+    total_bytes: MetricValue,
+    available_bytes: MetricValue,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BatteryReading {
+    name: String,
+    charge_percent: MetricValue,
+    status: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct NetworkReading {
+    interface: String,
+    estado: Option<String>,
+    link: Option<bool>,
 }
 
 #[tauri::command]
-pub async fn system_snapshot() -> Result<SystemSnapshot, String> {
-    tauri::async_runtime::spawn_blocking(collect_snapshot)
+pub async fn system_snapshot(chat_details: Option<bool>) -> Result<SystemSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || collect_snapshot(chat_details.unwrap_or(false)))
         .await
         .map_err(|error| format!("Falha na coleta do sistema: {error}"))
 }
 
-fn collect_snapshot() -> SystemSnapshot {
+fn collect_snapshot(chat_details: bool) -> SystemSnapshot {
     let (cpu_usage, cpu_usage_reason) = read_cpu_usage();
     let cpu_name = read_cpu_name();
     let (memory_used, memory_total) = read_memory();
@@ -103,6 +138,8 @@ fn collect_snapshot() -> SystemSnapshot {
     let gpu = read_gpu();
     let cpu_temperature = read_cpu_temperature();
     let gpu_temperature = read_gpu_temperature(&gpu.device_path, gpu.temperature.clone());
+    let memory_speed = read_memory_speed();
+    let details = chat_details.then(read_computer_details);
 
     SystemSnapshot {
         timestamp_ms: SystemTime::now()
@@ -123,7 +160,7 @@ fn collect_snapshot() -> SystemSnapshot {
             used_bytes: memory_used,
             total_bytes: memory_total,
             used_percent: memory_percent,
-            speed_mt_s: read_memory_speed(),
+            speed_mt_s: memory_speed,
         },
         gpu: GpuMetrics {
             name: gpu.name.clone(),
@@ -139,7 +176,118 @@ fn collect_snapshot() -> SystemSnapshot {
             cpu_celsius: cpu_temperature,
             gpu_celsius: gpu_temperature,
         },
+        details,
     }
+}
+
+fn read_computer_details() -> ComputerDetails {
+    let session_value = |name| {
+        std::env::var(name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+    };
+    let home = std::env::var("HOME").ok();
+    ComputerDetails {
+        desktop_environment: session_value("XDG_CURRENT_DESKTOP")
+            .or_else(|| session_value("XDG_SESSION_DESKTOP")),
+        session_type: session_value("XDG_SESSION_TYPE"),
+        storage: vec![
+            read_storage("Sistema (/)", Some("/")),
+            read_storage("Pasta pessoal", home.as_deref()),
+        ],
+        battery: read_batteries(Path::new("/sys/class/power_supply")),
+        network: read_network(Path::new("/sys/class/net")),
+    }
+}
+
+fn parse_disk_space(contents: &str) -> Option<(u64, u64)> {
+    let mut values = contents.lines().nth(1)?.split_whitespace();
+    let total = values.next()?.parse::<u64>().ok()?;
+    let available = values.next()?.parse::<u64>().ok()?;
+    (total > 0 && available <= total).then_some((total, available))
+}
+
+fn read_storage(label: &'static str, path: Option<&str>) -> StorageReading {
+    let space = path
+        .filter(|path| Path::new(path).is_absolute())
+        .and_then(|path| {
+            run_command(
+                "df",
+                &["-B1", "--output=size,avail", "--", path],
+                COMMAND_TIMEOUT,
+            )
+            .ok()
+            .and_then(|output| parse_disk_space(&output))
+        });
+    let metric = |value: Option<u64>| match value {
+        Some(bytes) => MetricValue::available(bytes as f64, "bytes"),
+        None => MetricValue::unavailable(
+            "bytes",
+            "O espaço deste sistema de arquivos não pôde ser consultado com df",
+        ),
+    };
+    StorageReading {
+        label,
+        total_bytes: metric(space.map(|(total, _)| total)),
+        available_bytes: metric(space.map(|(_, available)| available)),
+    }
+}
+
+fn sysfs_text(path: &Path, name: &str) -> Option<String> {
+    let text = fs::read_to_string(path.join(name)).ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+fn read_batteries(root: &Path) -> Option<Vec<BatteryReading>> {
+    let mut batteries = Vec::new();
+    for entry in fs::read_dir(root).ok()?.flatten().take(32) {
+        let path = entry.path();
+        if sysfs_text(&path, "type").as_deref() != Some("Battery")
+            || sysfs_text(&path, "present").as_deref() == Some("0")
+        {
+            continue;
+        }
+        let charge_percent = read_number(path.join("capacity"))
+            .filter(|value| (0.0..=100.0).contains(value))
+            .map(|value| MetricValue::available(value, "%"))
+            .unwrap_or_else(|| {
+                MetricValue::unavailable("%", "Nível de bateria não exposto pelo sistema")
+            });
+        batteries.push(BatteryReading {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            charge_percent,
+            status: sysfs_text(&path, "status"),
+        });
+    }
+    (!batteries.is_empty()).then_some(batteries)
+}
+
+fn read_network(root: &Path) -> Option<Vec<NetworkReading>> {
+    let interfaces: Vec<_> = fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .take(32)
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            if name == "lo" {
+                return None;
+            }
+            let path = entry.path();
+            let estado = sysfs_text(&path, "operstate");
+            let link = match sysfs_text(&path, "carrier").as_deref() {
+                Some("1") => Some(true),
+                Some("0") => Some(false),
+                _ => None,
+            };
+            Some(NetworkReading {
+                interface: name.to_string_lossy().into_owned(),
+                estado,
+                link,
+            })
+        })
+        .collect();
+    (!interfaces.is_empty()).then_some(interfaces)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -681,6 +829,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parses_available_filesystem_bytes_without_using_the_total_as_free_space() {
+        assert_eq!(
+            parse_disk_space("1B-blocks Avail\n1000000 425000\n"),
+            Some((1_000_000, 425_000))
+        );
+        assert_eq!(
+            parse_disk_space("1B-blocks Avail\n1000000 0\n"),
+            Some((1_000_000, 0))
+        );
+        assert_eq!(parse_disk_space("1B-blocks Avail\n1000000 -\n"), None);
+    }
+
+    #[test]
+    fn reads_present_batteries_and_network_links_from_sysfs_fixtures() {
+        let fixture = tempfile::tempdir().unwrap();
+        let battery = fixture.path().join("BAT0");
+        fs::create_dir(&battery).unwrap();
+        for (file, value) in [
+            ("type", "Battery\n"),
+            ("present", "1"),
+            ("capacity", "56"),
+            ("status", "Discharging"),
+        ] {
+            fs::write(battery.join(file), value).unwrap();
+        }
+        let batteries = read_batteries(fixture.path()).unwrap();
+        assert_eq!(batteries[0].charge_percent.value, Some(56.0));
+        assert_eq!(batteries[0].status.as_deref(), Some("Discharging"));
+        fs::write(battery.join("present"), "0").unwrap();
+        assert!(read_batteries(fixture.path()).is_none());
+
+        let net = fixture.path().join("net");
+        fs::create_dir_all(net.join("lo")).unwrap();
+        fs::create_dir(net.join("wlan0")).unwrap();
+        fs::write(net.join("wlan0/operstate"), "up\n").unwrap();
+        fs::write(net.join("wlan0/carrier"), "1\n").unwrap();
+        let interfaces = read_network(&net).unwrap();
+        assert_eq!(interfaces.len(), 1);
+        assert_eq!(interfaces[0].interface, "wlan0");
+        assert_eq!(interfaces[0].estado.as_deref(), Some("up"));
+        assert_eq!(interfaces[0].link, Some(true));
+    }
+
+    #[test]
     fn parses_cpu_counters_and_computes_usage_between_two_samples() {
         let before =
             parse_cpu_counters("cpu 100 5 20 200 10 2 3 0 0 0\ncpu0 1 0 0 2 0 0 0 0 0 0").unwrap();
@@ -744,8 +936,8 @@ mod tests {
 
     #[test]
     fn reports_independent_real_local_metrics_across_repeated_collections() {
-        let first = collect_snapshot();
-        let second = collect_snapshot();
+        let first = collect_snapshot(false);
+        let second = collect_snapshot(false);
         println!(
             "métricas locais @{} ms: CPU={} ({:?}) | RAM={} / {} ({:?}) | GPU={:?}, uso={} VRAM={} / {} | temperaturas CPU={} GPU={} | RAM speed={}",
             first.timestamp_ms,

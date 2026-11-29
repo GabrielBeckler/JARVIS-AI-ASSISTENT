@@ -30,6 +30,11 @@ test("routes written and dictated opening commands locally and preserves VS Code
   assert.equal(searchQueryFor("Mostre esse arquivo na pasta."), undefined);
   assert.equal(localRequestFor("Abra o projeto Aurion no VS Code.").intent.action, "open_project");
   assert.equal(localRequestFor("Abra /tmp/Aurion no VS Code.").intent.action, "open_project");
+  assert.equal(localRequestFor("Abra ~/Downloads/relatório.pdf").selectedPath, "~/Downloads/relatório.pdf");
+  assert.equal(localRequestFor("Abra relatório.pdf").reference.name, "relatório.pdf");
+  assert.equal(localRequestFor("Liste o diretório ~/Projetos").selectedPath, "~/Projetos");
+  assert.equal(localRequestFor("Leia o arquivo anotações").intent.fileName, "anotações");
+  assert.equal(localRequestFor("Onde fica /mnt/dados").intent.action, "search");
 });
 
 test("resolves the order of a real temporary list, checks changes, and isolates conversations", (t) => {

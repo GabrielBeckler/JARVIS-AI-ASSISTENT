@@ -49,9 +49,10 @@ async fn local_tool_execute(request: local_tools::LocalToolRequest) -> Result<lo
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ChatStreamEvent {
-    content: String,
+#[serde(tag = "type", rename_all = "camelCase")]
+enum ChatStreamEvent {
+    Generating,
+    Content { content: String },
 }
 
 #[derive(Serialize)]
@@ -89,7 +90,11 @@ async fn ollama_chat(
             let results = web_search::search(&query, &cancellation)
                 .await
                 .map_err(ollama::OllamaError::web_search)?;
-            web_search::add_search_context(&mut messages, results)
+            let sources = web_search::add_search_context(&mut messages, results);
+            on_event
+                .send(ChatStreamEvent::Generating)
+                .map_err(|_| ollama::OllamaError::channel_closed())?;
+            sources
         } else {
             Vec::new()
         };
@@ -102,7 +107,7 @@ async fn ollama_chat(
             cancellation,
             |content| {
                 on_event
-                    .send(ChatStreamEvent { content })
+                    .send(ChatStreamEvent::Content { content })
                     .map_err(|_| ollama::OllamaError::channel_closed())
             },
         )
