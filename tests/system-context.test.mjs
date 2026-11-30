@@ -1,8 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequestContext, isCurrentRequest } from "../src/chat.js";
-import { planChatRequest, prepareChatRequest } from "../src/chatRequest.js";
-import { isClockQuestion, isSystemQuestion, readSystemClock, systemEvidence, systemQuestionFor } from "../src/systemContext.js";
+import { createRequestContext, isCurrentRequest } from "../src/features/chat/chat.js";
+import { planChatRequest, prepareChatRequest } from "../src/features/chat/chatRequest.js";
+import {
+  isClockQuestion,
+  isSystemQuestion,
+  readSystemClock,
+  systemEvidence,
+  systemQuestionFor,
+} from "../src/features/system/systemContext.js";
 
 const metric = (value, unit, reason = null) => ({ value, unit, reason });
 const bytes = (gib) => metric(gib * 1_073_741_824, "bytes");

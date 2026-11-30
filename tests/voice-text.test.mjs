@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareSpeech, restoreVoiceVolume, SpeechChunks } from "../src/voiceText.js";
+import {
+  prepareSpeech,
+  restoreVoiceVolume,
+  SpeechChunks,
+} from "../src/features/voice/voiceText.js";
 
 test("prepares voice text without changing written Markdown", () => {
   const source = "## Olá! 😄\n\n1. Use **negrito** e *itálico*.\n2. Abra [o manual](https://example.test/caminho.longo) ou https://example.test/oculto.\n\n```js\nconsole.log('segredo');\n```\n\nUse a opção `ajuda`. 🇧🇷";

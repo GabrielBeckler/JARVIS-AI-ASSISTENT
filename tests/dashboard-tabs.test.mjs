@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextDashboardTab } from "../src/dashboardTabs.js";
+import { nextDashboardTab } from "../src/app/dashboardTabs.js";
 
 test("dashboard tabs support cyclic arrow navigation and Home/End", () => {
   assert.equal(nextDashboardTab("system", "ArrowRight"), "ai");

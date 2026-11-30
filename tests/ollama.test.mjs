@@ -1,7 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendAssistantOnce, captureScrollPosition, createRequestContext, getConversationDraft, isCurrentRequest, restoreConversations, restoreScrollTop, setConversationDraft, updateMessage } from "../src/chat.js";
-import { createLocalChatInstructions, isModelInstalled, limitChatContext, resolveChatThinking, shouldUseFastMode, toChatContext } from "../src/ollama.js";
+import {
+  appendAssistantOnce,
+  captureScrollPosition,
+  createRequestContext,
+  getConversationDraft,
+  isCurrentRequest,
+  restoreConversations,
+  restoreScrollTop,
+  setConversationDraft,
+  updateMessage,
+} from "../src/features/chat/chat.js";
+import {
+  createLocalChatInstructions,
+  isModelInstalled,
+  limitChatContext,
+  resolveChatThinking,
+  shouldUseFastMode,
+  toChatContext,
+} from "../src/features/chat/ollama.js";
 
 const emptyConversation = (id) => ({ id, title: "Nova conversa", updatedAt: 1, messages: [] });
 

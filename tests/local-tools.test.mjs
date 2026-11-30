@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LOCAL_TOOL_MODEL, localActionFor, localRequestFor, localResultText } from "../src/localTools.js";
-import { toChatContext } from "../src/ollama.js";
-import { appendWebSources, searchQueryFor } from "../src/webSearch.js";
+import {
+  LOCAL_TOOL_MODEL,
+  localActionFor,
+  localRequestFor,
+  localResultText,
+} from "../src/features/files/localTools.js";
+import { toChatContext } from "../src/features/chat/ollama.js";
+import { appendWebSources, searchQueryFor } from "../src/features/web-search/webSearch.js";
 
 const intent = (action, fileName, projectName, searchRoot) => ({ action, fileName, projectName, searchRoot });
 

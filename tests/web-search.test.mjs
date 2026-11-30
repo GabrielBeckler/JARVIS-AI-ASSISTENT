@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLocalChatInstructions, toChatContext } from "../src/ollama.js";
-import { appendWebSources, searchQueryFor, webSourcesMarkdown, withoutWebSources } from "../src/webSearch.js";
+import { createLocalChatInstructions, toChatContext } from "../src/features/chat/ollama.js";
+import {
+  appendWebSources,
+  searchQueryFor,
+  webSourcesMarkdown,
+  withoutWebSources,
+} from "../src/features/web-search/webSearch.js";
 
 test("automatically searches questions about public facts and current information", () => {
   assert.equal(searchQueryFor("Como está o lançamento de GTA VI?"), "Como está o lançamento de GTA VI?");

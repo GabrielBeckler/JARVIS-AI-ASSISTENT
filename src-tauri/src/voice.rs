@@ -324,7 +324,10 @@ fn capture(
     job.spawn(&mut command, "whisper-cli")?;
     job.wait(
         Duration::from_secs(180),
-        &format!("O Whisper não conseguiu transcrever. Confira o modelo multilíngue {}.", model.display()),
+        &format!(
+            "O Whisper não conseguiu transcrever. Confira o modelo multilíngue {}.",
+            model.display()
+        ),
         None,
     )?;
     let text = fs::read_to_string(output.with_extension("txt"))
@@ -443,9 +446,17 @@ pub async fn voice_speak(
     let result = tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "linux")]
         let _hold = hold;
-        speak(&job, &dir?, OsStr::new("pw-play"), &text, volume, voice.as_deref().unwrap_or("faber"), |stage| {
-            let _ = on_stage.send(stage.into());
-        })
+        speak(
+            &job,
+            &dir?,
+            OsStr::new("pw-play"),
+            &text,
+            volume,
+            voice.as_deref().unwrap_or("faber"),
+            |stage| {
+                let _ = on_stage.send(stage.into());
+            },
+        )
     })
     .await;
     state.release(id);
@@ -494,9 +505,15 @@ mod tests {
         let mut stages = Vec::new();
         let input = capture(&job(), dir.path(), OsStr::new("unused"), |s| stages.push(s));
         assert!(input.unwrap_err().contains("ggml-base.bin"));
-        let output = speak(&job(), dir.path(), OsStr::new("unused"), "Olá", 100, "faber", |s| {
-            stages.push(s)
-        });
+        let output = speak(
+            &job(),
+            dir.path(),
+            OsStr::new("unused"),
+            "Olá",
+            100,
+            "faber",
+            |s| stages.push(s),
+        );
         assert!(output.unwrap_err().contains("pt_BR-faber-medium.onnx"));
         assert!(stages.is_empty());
     }

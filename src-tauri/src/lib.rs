@@ -42,7 +42,9 @@ async fn ollama_list_models(
 }
 
 #[tauri::command]
-async fn local_tool_execute(request: local_tools::LocalToolRequest) -> Result<local_tools::LocalToolResult, String> {
+async fn local_tool_execute(
+    request: local_tools::LocalToolRequest,
+) -> Result<local_tools::LocalToolResult, String> {
     tauri::async_runtime::spawn_blocking(move || local_tools::execute(request))
         .await
         .map_err(|error| format!("Falha ao executar ferramenta local: {error}"))
@@ -219,7 +221,9 @@ pub fn run() {
             }
             match event {
                 #[cfg(target_os = "linux")]
-                tauri::WindowEvent::CloseRequested { api, .. } if wake::close_to_tray(window.app_handle()) => {
+                tauri::WindowEvent::CloseRequested { api, .. }
+                    if wake::close_to_tray(window.app_handle()) =>
+                {
                     if window.hide().is_ok() {
                         api.prevent_close();
                     }

@@ -44,11 +44,21 @@ pub struct LocalToolRequest {
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum TargetKind { File, Directory, Image, Pdf, Video }
+pub enum TargetKind {
+    File,
+    Directory,
+    Image,
+    Pdf,
+    Video,
+}
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub enum DownloadFilter { All, Images, Pdf }
+pub enum DownloadFilter {
+    All,
+    Images,
+    Pdf,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,8 +93,15 @@ impl LocalToolResult {
     }
 }
 
-fn display_path(path: &Path) -> String { path.to_string_lossy().into_owned() }
-fn entry(path: &Path, kind: &'static str) -> LocalEntry { LocalEntry { path: display_path(path), kind } }
+fn display_path(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+fn entry(path: &Path, kind: &'static str) -> LocalEntry {
+    LocalEntry {
+        path: display_path(path),
+        kind,
+    }
+}
 fn action_name(action: LocalAction) -> &'static str {
     match action {
         LocalAction::Search => "search",
@@ -98,31 +115,52 @@ fn action_name(action: LocalAction) -> &'static str {
 }
 
 fn normalized(value: &str) -> String {
-    value.chars().flat_map(|c| match c {
-        'á'|'à'|'â'|'ã'|'ä'|'Á'|'À'|'Â'|'Ã'|'Ä' => "a".chars().collect::<Vec<_>>(),
-        'é'|'è'|'ê'|'ë'|'É'|'È'|'Ê'|'Ë' => "e".chars().collect(),
-        'í'|'ì'|'î'|'ï'|'Í'|'Ì'|'Î'|'Ï' => "i".chars().collect(),
-        'ó'|'ò'|'ô'|'õ'|'ö'|'Ó'|'Ò'|'Ô'|'Õ'|'Ö' => "o".chars().collect(),
-        'ú'|'ù'|'û'|'ü'|'Ú'|'Ù'|'Û'|'Ü' => "u".chars().collect(),
-        'ç'|'Ç' => "c".chars().collect(),
-        _ => c.to_lowercase().collect(),
-    }).collect()
+    value
+        .chars()
+        .flat_map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' => {
+                "a".chars().collect::<Vec<_>>()
+            }
+            'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => "e".chars().collect(),
+            'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => "i".chars().collect(),
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' => {
+                "o".chars().collect()
+            }
+            'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => "u".chars().collect(),
+            'ç' | 'Ç' => "c".chars().collect(),
+            _ => c.to_lowercase().collect(),
+        })
+        .collect()
 }
 
 fn home_dir() -> Result<PathBuf, String> {
-    std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| "Não foi possível identificar a pasta pessoal (HOME).".into())
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "Não foi possível identificar a pasta pessoal (HOME).".into())
 }
 
 fn configured_downloads_dir(home: &Path, config_home: Option<&Path>) -> PathBuf {
-    let config_home = config_home.filter(|path| path.is_absolute()).map(Path::to_path_buf)
+    let config_home = config_home
+        .filter(|path| path.is_absolute())
+        .map(Path::to_path_buf)
         .unwrap_or_else(|| home.join(".config"));
     if let Ok(contents) = fs::read_to_string(config_home.join("user-dirs.dirs")) {
         for line in contents.lines() {
-            let Some((key, raw)) = line.split_once('=') else { continue };
-            if key.trim() != "XDG_DOWNLOAD_DIR" { continue }
-            let value = raw.trim().trim_matches('"').replace("${HOME}", &display_path(home)).replace("$HOME", &display_path(home));
+            let Some((key, raw)) = line.split_once('=') else {
+                continue;
+            };
+            if key.trim() != "XDG_DOWNLOAD_DIR" {
+                continue;
+            }
+            let value = raw
+                .trim()
+                .trim_matches('"')
+                .replace("${HOME}", &display_path(home))
+                .replace("$HOME", &display_path(home));
             let path = PathBuf::from(value);
-            if path.is_absolute() { return path; }
+            if path.is_absolute() {
+                return path;
+            }
         }
     }
     home.join("Downloads")
@@ -136,9 +174,15 @@ fn downloads_dir() -> Result<PathBuf, String> {
 
 fn explicit_path(text: &str) -> Result<Option<PathBuf>, String> {
     let text = text.trim();
-    if text.starts_with('/') { return Ok(Some(PathBuf::from(text))); }
-    if text == "~" { return Ok(Some(home_dir()?)); }
-    if let Some(rest) = text.strip_prefix("~/") { return Ok(Some(home_dir()?.join(rest))); }
+    if text.starts_with('/') {
+        return Ok(Some(PathBuf::from(text)));
+    }
+    if text == "~" {
+        return Ok(Some(home_dir()?));
+    }
+    if let Some(rest) = text.strip_prefix("~/") {
+        return Ok(Some(home_dir()?.join(rest)));
+    }
     Ok(None)
 }
 
@@ -274,22 +318,29 @@ fn walk(root: &Path, needle: &str, desired: Option<&str>) -> (Vec<LocalEntry>, b
 }
 
 fn ranked_projects(root: &Path, name: &str, preferred: &Path) -> (Vec<LocalEntry>, bool, bool) {
-    walk_ranked(root, name, Some("directory"), None, |_, _| true, |path, exact| {
-        let has_marker = [
-            ".git",
-            "package.json",
-            "Cargo.toml",
-            "pyproject.toml",
-            "go.mod",
-            "pom.xml",
-            "composer.json",
-            "Gemfile",
-            "CMakeLists.txt",
-        ]
-        .iter()
-        .any(|marker| path.join(marker).exists());
-        u8::from(exact) * 4 + u8::from(has_marker) * 2 + u8::from(path.starts_with(preferred))
-    })
+    walk_ranked(
+        root,
+        name,
+        Some("directory"),
+        None,
+        |_, _| true,
+        |path, exact| {
+            let has_marker = [
+                ".git",
+                "package.json",
+                "Cargo.toml",
+                "pyproject.toml",
+                "go.mod",
+                "pom.xml",
+                "composer.json",
+                "Gemfile",
+                "CMakeLists.txt",
+            ]
+            .iter()
+            .any(|marker| path.join(marker).exists());
+            u8::from(exact) * 4 + u8::from(has_marker) * 2 + u8::from(path.starts_with(preferred))
+        },
+    )
 }
 
 fn scoped_files(root: &Path, name: &str, in_project: bool) -> (Vec<LocalEntry>, bool, bool) {
@@ -307,19 +358,39 @@ fn resolve_search_root(request: &LocalToolRequest) -> Result<PathBuf, String> {
 }
 
 fn resolve_search_root_from(home: &Path, name: Option<&str>) -> Result<PathBuf, String> {
-    let Some(name) = name.map(str::trim).filter(|s| !s.is_empty()) else { return Ok(home.to_path_buf()); };
-    let expanded = if name == "~" { Some(home.to_path_buf()) } else if let Some(rest) = name.strip_prefix("~/") { Some(home.join(rest)) } else { explicit_path(name)? };
+    let Some(name) = name.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(home.to_path_buf());
+    };
+    let expanded = if name == "~" {
+        Some(home.to_path_buf())
+    } else if let Some(rest) = name.strip_prefix("~/") {
+        Some(home.join(rest))
+    } else {
+        explicit_path(name)?
+    };
     if let Some(path) = expanded {
-        if path.is_dir() { return Ok(path); }
-        return Err(format!("A pasta de busca não existe ou não é uma pasta: {}", display_path(&path)));
+        if path.is_dir() {
+            return Ok(path);
+        }
+        return Err(format!(
+            "A pasta de busca não existe ou não é uma pasta: {}",
+            display_path(&path)
+        ));
     }
     let direct = home.join(name);
-    if direct.is_dir() { return Ok(direct); }
+    if direct.is_dir() {
+        return Ok(direct);
+    }
     let (matches, _, _) = walk(home, name, Some("directory"));
     match matches.as_slice() {
         [single] => Ok(PathBuf::from(&single.path)),
-        [] => Err(format!("Não encontrei a pasta de busca “{name}” em {}.", display_path(home))),
-        _ => Err(format!("A pasta “{name}” aparece em mais de um local. Informe um caminho para a busca.")),
+        [] => Err(format!(
+            "Não encontrei a pasta de busca “{name}” em {}.",
+            display_path(home)
+        )),
+        _ => Err(format!(
+            "A pasta “{name}” aparece em mais de um local. Informe um caminho para a busca."
+        )),
     }
 }
 
@@ -327,7 +398,8 @@ fn selected_path(request: &LocalToolRequest) -> Result<Option<PathBuf>, String> 
     let Some(text) = request.selected_path.as_deref() else {
         return Ok(None);
     };
-    let path = explicit_path(text)?.ok_or("Informe um caminho absoluto ou relativo à pasta pessoal com ~/.")?;
+    let path = explicit_path(text)?
+        .ok_or("Informe um caminho absoluto ou relativo à pasta pessoal com ~/.")?;
     fs::metadata(&path).map_err(|error| path_error(&path, error))?;
     Ok(Some(path))
 }
@@ -416,7 +488,10 @@ fn inspect_path(request: &LocalToolRequest) -> LocalToolResult {
     let mut result = LocalToolResult::new("inspect_path", status, message);
     if status == "clarification" {
         if let Some(path) = path {
-            result.results.push(entry(path, if path.is_dir() { "directory" } else { "file" }));
+            result.results.push(entry(
+                path,
+                if path.is_dir() { "directory" } else { "file" },
+            ));
         }
     }
     result
@@ -538,33 +613,90 @@ fn search(request: &LocalToolRequest) -> LocalToolResult {
 fn list_directory_at(target: &Path) -> LocalToolResult {
     let read = match fs::read_dir(target) {
         Ok(items) => items,
-        Err(error) => return LocalToolResult::new("list_directory", "error", path_error(target, error)),
+        Err(error) => {
+            return LocalToolResult::new("list_directory", "error", path_error(target, error));
+        }
     };
     let mut items = Vec::new();
     let mut denied = false;
     let mut limited = false;
     let started = Instant::now();
     for (index, item) in read.enumerate() {
-        if index >= MAX_VISITED || started.elapsed() >= SEARCH_BUDGET || items.len() == MAX_LISTING {
+        if index >= MAX_VISITED || started.elapsed() >= SEARCH_BUDGET || items.len() == MAX_LISTING
+        {
             limited = true;
             break;
         }
-        let item = match item { Ok(item) => item, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => { denied = true; continue; }, Err(_) => continue };
-        let kind = match item.file_type() { Ok(kind) => kind, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => { denied = true; continue; }, Err(_) => continue };
-        if !kind.is_dir() && !kind.is_file() { continue; }
-        items.push(entry(&item.path(), if kind.is_dir() { "directory" } else { "file" }));
+        let item = match item {
+            Ok(item) => item,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                denied = true;
+                continue;
+            }
+            Err(_) => continue,
+        };
+        let kind = match item.file_type() {
+            Ok(kind) => kind,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                denied = true;
+                continue;
+            }
+            Err(_) => continue,
+        };
+        if !kind.is_dir() && !kind.is_file() {
+            continue;
+        }
+        items.push(entry(
+            &item.path(),
+            if kind.is_dir() { "directory" } else { "file" },
+        ));
     }
-    items.sort_by(|a, b| normalized(&a.path).cmp(&normalized(&b.path)).then_with(|| a.path.cmp(&b.path)));
-    let mut result = LocalToolResult::new("list_directory", "success", format!("Conteúdo de {} ({} item(ns) mostrado(s)){}{}:", display_path(target), items.len(), if limited { "; a listagem atingiu o limite" } else { "" }, if denied { "; alguns itens foram omitidos por permissão negada" } else { "" }));
-    result.path = Some(display_path(target)); result.results = items; result.truncated = limited || denied; result
+    items.sort_by(|a, b| {
+        normalized(&a.path)
+            .cmp(&normalized(&b.path))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    let mut result = LocalToolResult::new(
+        "list_directory",
+        "success",
+        format!(
+            "Conteúdo de {} ({} item(ns) mostrado(s)){}{}:",
+            display_path(target),
+            items.len(),
+            if limited {
+                "; a listagem atingiu o limite"
+            } else {
+                ""
+            },
+            if denied {
+                "; alguns itens foram omitidos por permissão negada"
+            } else {
+                ""
+            }
+        ),
+    );
+    result.path = Some(display_path(target));
+    result.results = items;
+    result.truncated = limited || denied;
+    result
 }
 
 fn matches_download_filter(path: &Path, filter: DownloadFilter) -> bool {
     match filter {
         DownloadFilter::All => true,
-        DownloadFilter::Images => path.extension().and_then(|value| value.to_str())
-            .is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg")),
-        DownloadFilter::Pdf => path.extension().and_then(|value| value.to_str()).is_some_and(|value| value.eq_ignore_ascii_case("pdf")),
+        DownloadFilter::Images => path
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|value| {
+                matches!(
+                    value.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg"
+                )
+            }),
+        DownloadFilter::Pdf => path
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|value| value.eq_ignore_ascii_case("pdf")),
     }
 }
 
@@ -572,22 +704,66 @@ fn path_readable(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::metadata(path).map(|metadata| metadata.permissions().mode() & 0o444 != 0).unwrap_or(false)
+        fs::metadata(path)
+            .map(|metadata| metadata.permissions().mode() & 0o444 != 0)
+            .unwrap_or(false)
     }
     #[cfg(not(unix))]
-    { fs::metadata(path).is_ok() }
+    {
+        fs::metadata(path).is_ok()
+    }
 }
 
 fn list_downloads_at(root: &Path, filter: DownloadFilter, recursive: bool) -> LocalToolResult {
     match fs::metadata(root) {
         Ok(metadata) if metadata.is_dir() => {}
-        Ok(_) => return LocalToolResult::new("list_directory", "error", format!("O caminho configurado para Downloads não é uma pasta: {}", display_path(root))),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return LocalToolResult::new("list_directory", "error", format!("A pasta Downloads não existe: {}", display_path(root))),
-        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => return LocalToolResult::new("list_directory", "error", format!("Não foi possível acessar a pasta Downloads {}: permissão negada.", display_path(root))),
-        Err(error) => return LocalToolResult::new("list_directory", "error", format!("Não foi possível acessar a pasta Downloads {}: {error}", display_path(root))),
+        Ok(_) => {
+            return LocalToolResult::new(
+                "list_directory",
+                "error",
+                format!(
+                    "O caminho configurado para Downloads não é uma pasta: {}",
+                    display_path(root)
+                ),
+            );
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return LocalToolResult::new(
+                "list_directory",
+                "error",
+                format!("A pasta Downloads não existe: {}", display_path(root)),
+            );
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            return LocalToolResult::new(
+                "list_directory",
+                "error",
+                format!(
+                    "Não foi possível acessar a pasta Downloads {}: permissão negada.",
+                    display_path(root)
+                ),
+            );
+        }
+        Err(error) => {
+            return LocalToolResult::new(
+                "list_directory",
+                "error",
+                format!(
+                    "Não foi possível acessar a pasta Downloads {}: {error}",
+                    display_path(root)
+                ),
+            );
+        }
     }
     if !path_readable(root) {
-        return LocalToolResult::new("list_directory", "error", format!("Não foi possível acessar a pasta Downloads {}: permissão negada.", display_path(root)));
+        return LocalToolResult::new(
+            "list_directory",
+            "error",
+            format!(
+                "Não foi possível acessar a pasta Downloads {}: permissão negada.",
+                display_path(root)
+            ),
+        );
     }
     let mut pending = VecDeque::from([(root.to_path_buf(), 0usize)]);
     let mut items = Vec::new();
@@ -595,19 +771,53 @@ fn list_downloads_at(root: &Path, filter: DownloadFilter, recursive: bool) -> Lo
     let mut truncated = false;
     let mut visited = 0usize;
     while let Some((directory, depth)) = pending.pop_front() {
-        if visited >= MAX_VISITED { truncated = true; break; }
+        if visited >= MAX_VISITED {
+            truncated = true;
+            break;
+        }
         visited += 1;
-        if !path_readable(&directory) { denied = true; continue; }
+        if !path_readable(&directory) {
+            denied = true;
+            continue;
+        }
         let read = match fs::read_dir(&directory) {
             Ok(items) => items,
-            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => { denied = true; continue; }
-            Err(error) if depth == 0 => return LocalToolResult::new("list_directory", "error", format!("Não foi possível listar Downloads em {}: {error}", display_path(root))),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                denied = true;
+                continue;
+            }
+            Err(error) if depth == 0 => {
+                return LocalToolResult::new(
+                    "list_directory",
+                    "error",
+                    format!(
+                        "Não foi possível listar Downloads em {}: {error}",
+                        display_path(root)
+                    ),
+                );
+            }
             Err(_) => continue,
         };
         for item in read {
-            let item = match item { Ok(item) => item, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => { denied = true; continue; }, Err(_) => continue };
-            let kind = match item.file_type() { Ok(kind) => kind, Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => { denied = true; continue; }, Err(_) => continue };
-            if kind.is_symlink() { continue; }
+            let item = match item {
+                Ok(item) => item,
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    denied = true;
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            let kind = match item.file_type() {
+                Ok(kind) => kind,
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    denied = true;
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            if kind.is_symlink() {
+                continue;
+            }
             let path = item.path();
             if kind.is_dir() {
                 if filter == DownloadFilter::All {
@@ -623,23 +833,53 @@ fn list_downloads_at(root: &Path, filter: DownloadFilter, recursive: bool) -> Lo
             } else if kind.is_file() && matches_download_filter(&path, filter) {
                 items.push(entry(&path, "file"));
             }
-            if items.len() > MAX_LISTING { truncated = true; break; }
+            if items.len() > MAX_LISTING {
+                truncated = true;
+                break;
+            }
         }
-        if truncated { break; }
+        if truncated {
+            break;
+        }
     }
     items.sort_by(|a, b| {
         let depth = |path: &str| Path::new(path).components().count();
-        depth(&a.path).cmp(&depth(&b.path)).then_with(|| normalized(&a.path).cmp(&normalized(&b.path)))
+        depth(&a.path)
+            .cmp(&depth(&b.path))
+            .then_with(|| normalized(&a.path).cmp(&normalized(&b.path)))
     });
     items.truncate(MAX_LISTING);
-    let filter_name = match filter { DownloadFilter::All => "arquivos", DownloadFilter::Images => "imagens", DownloadFilter::Pdf => "PDFs" };
-    let scope = if recursive { "incluindo subpastas" } else { "somente na pasta" };
-    let mut message = if items.is_empty() {
-        format!("Não encontrei {filter_name} em {} ({scope}).", display_path(root))
-    } else {
-        format!("Conteúdo de {} ({}, {} item(ns) mostrado(s)){}:", display_path(root), scope, items.len(), if truncated { "; lista limitada a 100 itens" } else { "" })
+    let filter_name = match filter {
+        DownloadFilter::All => "arquivos",
+        DownloadFilter::Images => "imagens",
+        DownloadFilter::Pdf => "PDFs",
     };
-    if denied { message.push_str(" Alguns itens foram omitidos por permissão negada."); }
+    let scope = if recursive {
+        "incluindo subpastas"
+    } else {
+        "somente na pasta"
+    };
+    let mut message = if items.is_empty() {
+        format!(
+            "Não encontrei {filter_name} em {} ({scope}).",
+            display_path(root)
+        )
+    } else {
+        format!(
+            "Conteúdo de {} ({}, {} item(ns) mostrado(s)){}:",
+            display_path(root),
+            scope,
+            items.len(),
+            if truncated {
+                "; lista limitada a 100 itens"
+            } else {
+                ""
+            }
+        )
+    };
+    if denied {
+        message.push_str(" Alguns itens foram omitidos por permissão negada.");
+    }
     let mut result = LocalToolResult::new("list_directory", "success", message);
     result.path = Some(display_path(root));
     result.results = items;
@@ -648,8 +888,15 @@ fn list_downloads_at(root: &Path, filter: DownloadFilter, recursive: bool) -> Lo
 }
 
 fn list_downloads(request: &LocalToolRequest) -> LocalToolResult {
-    let root = match downloads_dir() { Ok(path) => path, Err(error) => return LocalToolResult::new("list_directory", "error", error) };
-    list_downloads_at(&root, request.file_filter.unwrap_or(DownloadFilter::All), request.recursive.unwrap_or(false))
+    let root = match downloads_dir() {
+        Ok(path) => path,
+        Err(error) => return LocalToolResult::new("list_directory", "error", error),
+    };
+    list_downloads_at(
+        &root,
+        request.file_filter.unwrap_or(DownloadFilter::All),
+        request.recursive.unwrap_or(false),
+    )
 }
 
 fn read_file_at(path: &Path) -> LocalToolResult {
@@ -658,11 +905,7 @@ fn read_file_at(path: &Path) -> LocalToolResult {
         file.take((MAX_READ_BYTES + 1) as u64)
             .read_to_end(&mut bytes)
     }) {
-        return LocalToolResult::new(
-            "read_file",
-            "error",
-            path_error(path, error),
-        );
+        return LocalToolResult::new("read_file", "error", path_error(path, error));
     }
     let count = bytes.len();
     let truncated = count > MAX_READ_BYTES;
@@ -745,11 +988,28 @@ fn find_single_project(
 }
 
 fn list_directory(request: &LocalToolRequest) -> LocalToolResult {
-    if request.downloads.unwrap_or(false) { return list_downloads(request); }
-    let selected = match selected_path(request) { Ok(path) => path, Err(error) => return LocalToolResult::new("list_directory", "error", error) };
-    let target = if let Some(path) = selected { path } else {
-        let root = match resolve_search_root(request) { Ok(path) => path, Err(error) => return LocalToolResult::new("list_directory", "error", error) };
-        if request.project_name.is_some() { match find_single_project(request, &root, "list_directory") { Ok(path) => path, Err(result) => return result } } else { root }
+    if request.downloads.unwrap_or(false) {
+        return list_downloads(request);
+    }
+    let selected = match selected_path(request) {
+        Ok(path) => path,
+        Err(error) => return LocalToolResult::new("list_directory", "error", error),
+    };
+    let target = if let Some(path) = selected {
+        path
+    } else {
+        let root = match resolve_search_root(request) {
+            Ok(path) => path,
+            Err(error) => return LocalToolResult::new("list_directory", "error", error),
+        };
+        if request.project_name.is_some() {
+            match find_single_project(request, &root, "list_directory") {
+                Ok(path) => path,
+                Err(result) => return result,
+            }
+        } else {
+            root
+        }
     };
     list_directory_at(&target)
 }
@@ -825,19 +1085,59 @@ fn read_file(request: &LocalToolRequest) -> LocalToolResult {
 }
 
 fn open_project_at(path: &Path) -> LocalToolResult {
-    if !path.is_dir() { return LocalToolResult::new("open_project", "error", format!("A pasta foi removida ou não pode ser acessada: {}", display_path(path))); }
+    if !path.is_dir() {
+        return LocalToolResult::new(
+            "open_project",
+            "error",
+            format!(
+                "A pasta foi removida ou não pode ser acessada: {}",
+                display_path(path)
+            ),
+        );
+    }
     match launch_code(std::ffi::OsStr::new("code"), path) {
-        Ok(_child) => { let mut result = LocalToolResult::new("open_project", "success", format!("Iniciei o VS Code para {}.", display_path(path))); result.path = Some(display_path(path)); result.results.push(entry(path, "directory")); result }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => LocalToolResult::new("open_project", "error", "Não encontrei o comando `code`. Instale/ative o comando do VS Code no PATH e tente novamente."),
-        Err(error) => LocalToolResult::new("open_project", "error", format!("Não foi possível iniciar o VS Code para {}: {error}", display_path(path))),
+        Ok(_child) => {
+            let mut result = LocalToolResult::new(
+                "open_project",
+                "success",
+                format!("Iniciei o VS Code para {}.", display_path(path)),
+            );
+            result.path = Some(display_path(path));
+            result.results.push(entry(path, "directory"));
+            result
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => LocalToolResult::new(
+            "open_project",
+            "error",
+            "Não encontrei o comando `code`. Instale/ative o comando do VS Code no PATH e tente novamente.",
+        ),
+        Err(error) => LocalToolResult::new(
+            "open_project",
+            "error",
+            format!(
+                "Não foi possível iniciar o VS Code para {}: {error}",
+                display_path(path)
+            ),
+        ),
     }
 }
 
 fn open_project(request: &LocalToolRequest) -> LocalToolResult {
-    let selected = match selected_path(request) { Ok(path) => path, Err(error) => return LocalToolResult::new("open_project", "error", error) };
-    let project = if let Some(path) = selected { path } else {
-        let root = match resolve_search_root(request) { Ok(path) => path, Err(error) => return LocalToolResult::new("open_project", "error", error) };
-        match find_single_project(request, &root, "open_project") { Ok(path) => path, Err(result) => return result }
+    let selected = match selected_path(request) {
+        Ok(path) => path,
+        Err(error) => return LocalToolResult::new("open_project", "error", error),
+    };
+    let project = if let Some(path) = selected {
+        path
+    } else {
+        let root = match resolve_search_root(request) {
+            Ok(path) => path,
+            Err(error) => return LocalToolResult::new("open_project", "error", error),
+        };
+        match find_single_project(request, &root, "open_project") {
+            Ok(path) => path,
+            Err(result) => return result,
+        }
     };
     open_project_at(&project)
 }
@@ -849,11 +1149,31 @@ fn matches_target(path: &Path, is_dir: bool, kind: Option<TargetKind>) -> bool {
         Some(File) => !is_dir,
         Some(Directory) => is_dir,
         Some(kind) if !is_dir => {
-            let extension = path.extension().and_then(OsStr::to_str).unwrap_or("").to_ascii_lowercase();
+            let extension = path
+                .extension()
+                .and_then(OsStr::to_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
             match kind {
-                Image => matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "bmp" | "tif" | "tiff" | "avif" | "heic"),
+                Image => matches!(
+                    extension.as_str(),
+                    "png"
+                        | "jpg"
+                        | "jpeg"
+                        | "webp"
+                        | "gif"
+                        | "svg"
+                        | "bmp"
+                        | "tif"
+                        | "tiff"
+                        | "avif"
+                        | "heic"
+                ),
                 Pdf => extension == "pdf",
-                Video => matches!(extension.as_str(), "mp4" | "mkv" | "webm" | "mov" | "avi" | "mpeg" | "mpg" | "m4v" | "ogv"),
+                Video => matches!(
+                    extension.as_str(),
+                    "mp4" | "mkv" | "webm" | "mov" | "avi" | "mpeg" | "mpg" | "m4v" | "ogv"
+                ),
                 _ => false,
             }
         }
@@ -862,7 +1182,8 @@ fn matches_target(path: &Path, is_dir: bool, kind: Option<TargetKind>) -> bool {
 }
 
 fn open_default(program: &OsStr, path: &Path) -> Result<(), String> {
-    let diagnostic_error = |error| format!("Não foi possível ler o diagnóstico da abertura: {error}");
+    let diagnostic_error =
+        |error| format!("Não foi possível ler o diagnóstico da abertura: {error}");
     // A GUI launched by GIO can keep stderr open after GIO exits. A file lets us
     // collect diagnostics without waiting for the GUI to close its descriptors.
     let mut diagnostics = tempfile::tempfile().map_err(diagnostic_error)?;
@@ -879,7 +1200,10 @@ fn open_default(program: &OsStr, path: &Path) -> Result<(), String> {
     }
     diagnostics.rewind().map_err(diagnostic_error)?;
     let mut bytes = Vec::new();
-    diagnostics.take(4096).read_to_end(&mut bytes).map_err(diagnostic_error)?;
+    diagnostics
+        .take(4096)
+        .read_to_end(&mut bytes)
+        .map_err(diagnostic_error)?;
     let detail = String::from_utf8_lossy(&bytes);
     if detail.trim().is_empty() {
         Err(format!("O sistema recusou a abertura ({status})"))
@@ -889,13 +1213,24 @@ fn open_default(program: &OsStr, path: &Path) -> Result<(), String> {
 }
 
 fn reveal_with_file_manager(path: &Path) -> bool {
-    let Ok(uri) = tauri::Url::from_file_path(path) else { return false };
+    let Ok(uri) = tauri::Url::from_file_path(path) else {
+        return false;
+    };
     // URI serialization escapes quotes and other characters special to GVariant.
     let uris = format!("[\"{uri}\"]");
     Command::new("gdbus")
-        .args(["call", "--session", "--timeout", "5", "--dest", "org.freedesktop.FileManager1",
-            "--object-path", "/org/freedesktop/FileManager1", "--method",
-            "org.freedesktop.FileManager1.ShowItems"])
+        .args([
+            "call",
+            "--session",
+            "--timeout",
+            "5",
+            "--dest",
+            "org.freedesktop.FileManager1",
+            "--object-path",
+            "/org/freedesktop/FileManager1",
+            "--method",
+            "org.freedesktop.FileManager1.ShowItems",
+        ])
         .args([uris.as_str(), ""])
         .output()
         .is_ok_and(|output| output.status.success())
@@ -923,7 +1258,9 @@ fn open_item_at(
     };
     let is_dir = metadata.is_dir();
     if !(is_dir || metadata.is_file()) || !matches_target(path, is_dir, kind) {
-        return fail(format!("O caminho não corresponde ao tipo de item solicitado: {name}."));
+        return fail(format!(
+            "O caminho não corresponde ao tipo de item solicitado: {name}."
+        ));
     }
     let access = if is_dir {
         fs::read_dir(path).map(|_| ())
@@ -937,27 +1274,50 @@ fn open_item_at(
         if reveal(path) {
             Ok("O gerenciador de arquivos aceitou o pedido para mostrar o item.".into())
         } else if let Some(parent) = path.parent() {
-            open(parent).map(|()| format!("Abri a pasta {}. A seleção do item não está disponível.", display_path(parent)))
+            open(parent).map(|()| {
+                format!(
+                    "Abri a pasta {}. A seleção do item não está disponível.",
+                    display_path(parent)
+                )
+            })
         } else {
             Err("O caminho não tem uma pasta pai.".into())
         }
     } else {
-        open(path).map(|()| if is_dir { "Abri a pasta no gerenciador de arquivos padrão.".into() }
-            else { "Abri o arquivo no aplicativo padrão.".into() })
+        open(path).map(|()| {
+            if is_dir {
+                "Abri a pasta no gerenciador de arquivos padrão.".into()
+            } else {
+                "Abri o arquivo no aplicativo padrão.".into()
+            }
+        })
     };
     match result {
         Ok(message) => {
             let mut result = LocalToolResult::new(action_name, "success", message);
             result.path = Some(name);
-            result.results.push(entry(path, if is_dir { "directory" } else { "file" }));
+            result
+                .results
+                .push(entry(path, if is_dir { "directory" } else { "file" }));
             result
         }
         Err(error) => fail(format!("Não foi possível abrir {name}: {error}")),
     }
 }
 
-fn find_open_candidates(root: &Path, name: &str, kind: Option<TargetKind>) -> (Vec<LocalEntry>, bool, bool) {
-    walk_ranked(root, name, None, None, |path, is_dir| matches_target(path, is_dir, kind), |_, exact| u8::from(exact))
+fn find_open_candidates(
+    root: &Path,
+    name: &str,
+    kind: Option<TargetKind>,
+) -> (Vec<LocalEntry>, bool, bool) {
+    walk_ranked(
+        root,
+        name,
+        None,
+        None,
+        |path, is_dir| matches_target(path, is_dir, kind),
+        |_, exact| u8::from(exact),
+    )
 }
 
 fn open_local_item(request: &LocalToolRequest) -> LocalToolResult {
@@ -965,34 +1325,76 @@ fn open_local_item(request: &LocalToolRequest) -> LocalToolResult {
     let path = if let Some(path) = &request.selected_path {
         match explicit_path(path) {
             Ok(Some(path)) => path,
-            Ok(None) => return LocalToolResult::new(action, "error", "Informe um caminho absoluto ou relativo à pasta pessoal com ~/."),
+            Ok(None) => {
+                return LocalToolResult::new(
+                    action,
+                    "error",
+                    "Informe um caminho absoluto ou relativo à pasta pessoal com ~/.",
+                );
+            }
             Err(error) => return LocalToolResult::new(action, "error", error),
         }
     } else {
-        let Some(name) = request.file_name.as_deref().filter(|name| !name.trim().is_empty()) else {
-            return LocalToolResult::new(action, "clarification", "Informe o nome ou o caminho completo do item.");
+        let Some(name) = request
+            .file_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+        else {
+            return LocalToolResult::new(
+                action,
+                "clarification",
+                "Informe o nome ou o caminho completo do item.",
+            );
         };
-        let root = if request.downloads == Some(true) { downloads_dir() } else { resolve_search_root(request) };
+        let root = if request.downloads == Some(true) {
+            downloads_dir()
+        } else {
+            resolve_search_root(request)
+        };
         let root = match root {
             Ok(root) => root,
             Err(error) => return LocalToolResult::new(action, "error", error),
         };
         if let Err(error) = fs::read_dir(&root) {
-            return LocalToolResult::new(action, "error", format!("Não foi possível consultar {}: {error}", display_path(&root)));
+            return LocalToolResult::new(
+                action,
+                "error",
+                format!(
+                    "Não foi possível consultar {}: {error}",
+                    display_path(&root)
+                ),
+            );
         }
-        let (mut candidates, limited, denied) = find_open_candidates(&root, name, request.target_kind);
+        let (mut candidates, limited, denied) =
+            find_open_candidates(&root, name, request.target_kind);
         if candidates.len() > 1 {
-            return ambiguous(action, format!("Encontrei mais de um item compatível com “{name}”. Escolha qual devo abrir:"), candidates);
+            return ambiguous(
+                action,
+                format!(
+                    "Encontrei mais de um item compatível com “{name}”. Escolha qual devo abrir:"
+                ),
+                candidates,
+            );
         }
         if limited || denied {
-            return LocalToolResult::new(action, "clarification", "A busca ficou incompleta. Informe o caminho completo do item que devo abrir.");
+            return LocalToolResult::new(
+                action,
+                "clarification",
+                "A busca ficou incompleta. Informe o caminho completo do item que devo abrir.",
+            );
         }
         let Some(candidate) = candidates.pop() else {
             return missing_after_search(action, &format!("“{name}”"), &root, false, false);
         };
         PathBuf::from(candidate.path)
     };
-    open_item_at(request.action, &path, request.target_kind, |path| open_default(OsStr::new("gio"), path), reveal_with_file_manager)
+    open_item_at(
+        request.action,
+        &path,
+        request.target_kind,
+        |path| open_default(OsStr::new("gio"), path),
+        reveal_with_file_manager,
+    )
 }
 
 fn execute_inner(request: &LocalToolRequest) -> LocalToolResult {
@@ -1010,7 +1412,11 @@ fn execute_inner(request: &LocalToolRequest) -> LocalToolResult {
             );
         }
     }
-    if request.selected_path.as_ref().is_some_and(|path| path.len() > 4096) {
+    if request
+        .selected_path
+        .as_ref()
+        .is_some_and(|path| path.len() > 4096)
+    {
         return LocalToolResult::new(action, "error", "O caminho informado excede 4096 bytes.");
     }
     match request.action {
@@ -1027,29 +1433,59 @@ pub fn execute(request: LocalToolRequest) -> LocalToolResult {
     execute_inner(&request)
 }
 
-fn launch_code(program: &std::ffi::OsStr, path: &Path) -> std::io::Result<Child> { Command::new(program).arg(path).spawn() }
+fn launch_code(program: &std::ffi::OsStr, path: &Path) -> std::io::Result<Child> {
+    Command::new(program).arg(path).spawn()
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::os::unix::fs::{PermissionsExt, symlink};
 
-    fn request(action: LocalAction, file: Option<&str>, project: Option<&str>, root: Option<&Path>, selected: Option<&Path>) -> LocalToolRequest {
-        LocalToolRequest { action, file_name: file.map(str::to_owned), project_name: project.map(str::to_owned), search_root: root.map(|path| path.to_string_lossy().into_owned()), selected_path: selected.map(|path| path.to_string_lossy().into_owned()), downloads: None, file_filter: None, recursive: None, target_kind: None }
+    fn request(
+        action: LocalAction,
+        file: Option<&str>,
+        project: Option<&str>,
+        root: Option<&Path>,
+        selected: Option<&Path>,
+    ) -> LocalToolRequest {
+        LocalToolRequest {
+            action,
+            file_name: file.map(str::to_owned),
+            project_name: project.map(str::to_owned),
+            search_root: root.map(|path| path.to_string_lossy().into_owned()),
+            selected_path: selected.map(|path| path.to_string_lossy().into_owned()),
+            downloads: None,
+            file_filter: None,
+            recursive: None,
+            target_kind: None,
+        }
     }
 
     #[test]
     fn reports_missing_files_and_permission_denied_for_local_listings() {
         let temp = tempfile::tempdir().unwrap();
         let missing = temp.path().join("ausente.txt");
-        let result = execute(request(LocalAction::ReadFile, None, None, None, Some(&missing)));
+        let result = execute(request(
+            LocalAction::ReadFile,
+            None,
+            None,
+            None,
+            Some(&missing),
+        ));
         assert_eq!(result.status, "error");
         assert!(result.message.contains("não foi encontrado"));
 
         let restricted = temp.path().join("restrito");
         fs::create_dir(&restricted).unwrap();
         fs::set_permissions(&restricted, fs::Permissions::from_mode(0o000)).unwrap();
-        let result = execute(request(LocalAction::ListDirectory, None, None, None, Some(&restricted)));
+        let result = execute(request(
+            LocalAction::ListDirectory,
+            None,
+            None,
+            None,
+            Some(&restricted),
+        ));
         let restricted_read = fs::read_dir(&restricted);
         fs::set_permissions(&restricted, fs::Permissions::from_mode(0o700)).unwrap();
         if restricted_read.is_err() {
@@ -1089,14 +1525,32 @@ mod tests {
         for (name, kind) in paths {
             let path = directory.join(name);
             fs::write(&path, "fixture").unwrap();
-            let result = open_item_at(LocalAction::OpenItem, &path, Some(kind), open, |_| unreachable!());
+            let result = open_item_at(
+                LocalAction::OpenItem,
+                &path,
+                Some(kind),
+                open,
+                |_| unreachable!(),
+            );
             assert_eq!(result.status, "success");
             assert_eq!(result.results[0].path, display_path(&path));
-            assert_eq!(fs::read_to_string(opener.with_extension("capture")).unwrap(), display_path(&path));
+            assert_eq!(
+                fs::read_to_string(opener.with_extension("capture")).unwrap(),
+                display_path(&path)
+            );
         }
-        let result = open_item_at(LocalAction::OpenItem, &directory, Some(TargetKind::Directory), open, |_| unreachable!());
+        let result = open_item_at(
+            LocalAction::OpenItem,
+            &directory,
+            Some(TargetKind::Directory),
+            open,
+            |_| unreachable!(),
+        );
         assert_eq!(result.status, "success");
-        assert_eq!(fs::read_to_string(opener.with_extension("capture")).unwrap(), display_path(&directory));
+        assert_eq!(
+            fs::read_to_string(opener.with_extension("capture")).unwrap(),
+            display_path(&directory)
+        );
     }
 
     #[test]
@@ -1104,19 +1558,35 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let first = temp.path().join("A TERCEIRA MARGEM DO RIO.pdf");
         let second = temp.path().join("A TERCEIRA MARGEM DO RIO (cópia).PDF");
-        for path in [&first, &second, &temp.path().join("A TERCEIRA MARGEM DO RIO.txt")] {
+        for path in [
+            &first,
+            &second,
+            &temp.path().join("A TERCEIRA MARGEM DO RIO.txt"),
+        ] {
             fs::write(path, "fixture").unwrap();
         }
-        let mut req = request(LocalAction::OpenItem, Some("A TERCEIRA MARGEM DO RIO"), None, Some(temp.path()), None);
+        let mut req = request(
+            LocalAction::OpenItem,
+            Some("A TERCEIRA MARGEM DO RIO"),
+            None,
+            Some(temp.path()),
+            None,
+        );
         req.target_kind = Some(TargetKind::Pdf);
         let result = execute(req);
         assert_eq!(result.status, "ambiguous");
         assert_eq!(result.results.len(), 2);
         let chosen = Path::new(&result.results[0].path);
-        let opened = open_item_at(LocalAction::OpenItem, chosen, Some(TargetKind::Pdf), |path| {
-            assert_eq!(path, chosen);
-            Ok(())
-        }, |_| unreachable!());
+        let opened = open_item_at(
+            LocalAction::OpenItem,
+            chosen,
+            Some(TargetKind::Pdf),
+            |path| {
+                assert_eq!(path, chosen);
+                Ok(())
+            },
+            |_| unreachable!(),
+        );
         assert_eq!(opened.status, "success");
     }
 
@@ -1126,22 +1596,49 @@ mod tests {
         let file = temp.path().join("relatório.txt");
         fs::write(&file, "fixture").unwrap();
         let fail = temp.path().join("simulated-gio");
-        fs::write(&fail, "#!/bin/sh\nprintf '%s' 'Nenhum aplicativo associado' >&2\nexit 2\n").unwrap();
+        fs::write(
+            &fail,
+            "#!/bin/sh\nprintf '%s' 'Nenhum aplicativo associado' >&2\nexit 2\n",
+        )
+        .unwrap();
         fs::set_permissions(&fail, fs::Permissions::from_mode(0o700)).unwrap();
-        let result = open_item_at(LocalAction::OpenItem, &file, None, |path| open_default(fail.as_os_str(), path), |_| unreachable!());
+        let result = open_item_at(
+            LocalAction::OpenItem,
+            &file,
+            None,
+            |path| open_default(fail.as_os_str(), path),
+            |_| unreachable!(),
+        );
         assert_eq!(result.status, "error");
         assert!(result.message.contains("Nenhum aplicativo associado"));
 
         fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
         if fs::File::open(&file).is_err() {
-            let denied = open_item_at(LocalAction::OpenItem, &file, None, |_| unreachable!(), |_| unreachable!());
+            let denied = open_item_at(
+                LocalAction::OpenItem,
+                &file,
+                None,
+                |_| unreachable!(),
+                |_| unreachable!(),
+            );
             assert_eq!(denied.status, "error");
             assert!(denied.message.contains("Não foi possível acessar"));
         }
         let listed = list_directory_at(temp.path());
-        assert!(listed.results.iter().any(|entry| entry.path == display_path(&file)));
+        assert!(
+            listed
+                .results
+                .iter()
+                .any(|entry| entry.path == display_path(&file))
+        );
         fs::remove_file(&file).unwrap();
-        let removed = open_item_at(LocalAction::OpenItem, &file, None, |_| unreachable!(), |_| unreachable!());
+        let removed = open_item_at(
+            LocalAction::OpenItem,
+            &file,
+            None,
+            |_| unreachable!(),
+            |_| unreachable!(),
+        );
         assert_eq!(removed.status, "error");
         assert!(removed.message.contains("foi removido"));
     }
@@ -1151,29 +1648,63 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("Foto única.png");
         fs::write(&path, "fixture").unwrap();
-        let selected = open_item_at(LocalAction::RevealItem, &path, None, |_| unreachable!(), |item| {
-            assert_eq!(item, path);
-            true
-        });
+        let selected = open_item_at(
+            LocalAction::RevealItem,
+            &path,
+            None,
+            |_| unreachable!(),
+            |item| {
+                assert_eq!(item, path);
+                true
+            },
+        );
         assert_eq!(selected.status, "success");
         assert!(selected.message.contains("aceitou"));
-        let fallback = open_item_at(LocalAction::RevealItem, &path, None, |parent| {
-            assert_eq!(parent, temp.path());
-            Ok(())
-        }, |_| false);
+        let fallback = open_item_at(
+            LocalAction::RevealItem,
+            &path,
+            None,
+            |parent| {
+                assert_eq!(parent, temp.path());
+                Ok(())
+            },
+            |_| false,
+        );
         assert_eq!(fallback.status, "success");
-        assert!(fallback.message.contains("A seleção do item não está disponível"));
+        assert!(
+            fallback
+                .message
+                .contains("A seleção do item não está disponível")
+        );
     }
 
     #[test]
     fn resolves_xdg_download_folder_and_falls_back_only_when_unconfigured() {
         let home = tempfile::tempdir().unwrap();
-        let config = home.path().join("config"); fs::create_dir(&config).unwrap();
-        fs::write(config.join("user-dirs.dirs"), "XDG_DOWNLOAD_DIR=\"$HOME/Transferências\"\n").unwrap();
-        assert_eq!(configured_downloads_dir(home.path(), Some(&config)), home.path().join("Transferências"));
-        fs::write(config.join("user-dirs.dirs"), "XDG_DOCUMENTS_DIR=\"$HOME/Documentos\"\n").unwrap();
-        assert_eq!(configured_downloads_dir(home.path(), Some(&config)), home.path().join("Downloads"));
-        assert_eq!(configured_downloads_dir(home.path(), None), home.path().join("Downloads"));
+        let config = home.path().join("config");
+        fs::create_dir(&config).unwrap();
+        fs::write(
+            config.join("user-dirs.dirs"),
+            "XDG_DOWNLOAD_DIR=\"$HOME/Transferências\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            configured_downloads_dir(home.path(), Some(&config)),
+            home.path().join("Transferências")
+        );
+        fs::write(
+            config.join("user-dirs.dirs"),
+            "XDG_DOCUMENTS_DIR=\"$HOME/Documentos\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            configured_downloads_dir(home.path(), Some(&config)),
+            home.path().join("Downloads")
+        );
+        assert_eq!(
+            configured_downloads_dir(home.path(), None),
+            home.path().join("Downloads")
+        );
     }
 
     #[test]
@@ -1187,36 +1718,65 @@ mod tests {
         fs::write(root.path().join("paisagem.webp"), "webp").unwrap();
         fs::write(root.path().join("relatório.PDF"), "pdf").unwrap();
         fs::write(root.path().join("notas.txt"), "texto").unwrap();
-        let nested = root.path().join("sub pasta"); fs::create_dir(&nested).unwrap();
+        let nested = root.path().join("sub pasta");
+        fs::create_dir(&nested).unwrap();
         fs::write(nested.join("dentro.jpg"), "nested").unwrap();
         let images = list_downloads_at(root.path(), DownloadFilter::Images, false);
         assert_eq!(images.results.len(), 6);
-        assert!(images.results.iter().all(|item| [".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"].iter().any(|ext| item.path.to_lowercase().ends_with(ext))));
-        assert!(images.results.iter().all(|item| !item.path.contains("sub pasta")));
+        assert!(images.results.iter().all(|item| {
+            [".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]
+                .iter()
+                .any(|ext| item.path.to_lowercase().ends_with(ext))
+        }));
+        assert!(
+            images
+                .results
+                .iter()
+                .all(|item| !item.path.contains("sub pasta"))
+        );
         let pdf = list_downloads_at(root.path(), DownloadFilter::Pdf, false);
-        assert_eq!(pdf.results.len(), 1); assert!(pdf.results[0].path.ends_with("relatório.PDF"));
+        assert_eq!(pdf.results.len(), 1);
+        assert!(pdf.results[0].path.ends_with("relatório.PDF"));
         let all = list_downloads_at(root.path(), DownloadFilter::All, false);
-        assert_eq!(all.results.len(), 9); assert!(all.results.iter().any(|item| item.kind == "directory"));
+        assert_eq!(all.results.len(), 9);
+        assert!(all.results.iter().any(|item| item.kind == "directory"));
         let recursive = list_downloads_at(root.path(), DownloadFilter::Images, true);
-        assert_eq!(recursive.results.len(), 7); assert!(recursive.results.iter().any(|item| item.path.ends_with("dentro.jpg")));
+        assert_eq!(recursive.results.len(), 7);
+        assert!(
+            recursive
+                .results
+                .iter()
+                .any(|item| item.path.ends_with("dentro.jpg"))
+        );
     }
 
     #[test]
     fn download_listing_reports_empty_missing_denied_and_limit_conditions() {
         let root = tempfile::tempdir().unwrap();
         let empty = list_downloads_at(root.path(), DownloadFilter::Pdf, false);
-        assert_eq!(empty.status, "success"); assert!(empty.message.contains("PDFs")); assert!(empty.message.contains(&display_path(root.path())));
-        let missing = list_downloads_at(&root.path().join("inexistente"), DownloadFilter::All, false);
-        assert_eq!(missing.status, "error"); assert!(missing.message.contains("não existe"));
-        for index in 0..(MAX_LISTING + 3) { fs::write(root.path().join(format!("arquivo {index:03}.pdf")), "pdf").unwrap(); }
+        assert_eq!(empty.status, "success");
+        assert!(empty.message.contains("PDFs"));
+        assert!(empty.message.contains(&display_path(root.path())));
+        let missing =
+            list_downloads_at(&root.path().join("inexistente"), DownloadFilter::All, false);
+        assert_eq!(missing.status, "error");
+        assert!(missing.message.contains("não existe"));
+        for index in 0..(MAX_LISTING + 3) {
+            fs::write(root.path().join(format!("arquivo {index:03}.pdf")), "pdf").unwrap();
+        }
         let many = list_downloads_at(root.path(), DownloadFilter::Pdf, false);
-        assert_eq!(many.results.len(), MAX_LISTING); assert!(many.truncated); assert!(many.message.contains("limitada"));
-        #[cfg(unix)] {
+        assert_eq!(many.results.len(), MAX_LISTING);
+        assert!(many.truncated);
+        assert!(many.message.contains("limitada"));
+        #[cfg(unix)]
+        {
             use std::os::unix::fs::PermissionsExt;
-            let denied = root.path().join("negada"); fs::create_dir(&denied).unwrap();
+            let denied = root.path().join("negada");
+            fs::create_dir(&denied).unwrap();
             fs::set_permissions(&denied, fs::Permissions::from_mode(0o000)).unwrap();
             let result = list_downloads_at(&denied, DownloadFilter::All, false);
-            assert_eq!(result.status, "error"); assert!(result.message.contains("permissão negada"));
+            assert_eq!(result.status, "error");
+            assert!(result.message.contains("permissão negada"));
             fs::set_permissions(&denied, fs::Permissions::from_mode(0o700)).unwrap();
         }
     }
@@ -1224,76 +1784,180 @@ mod tests {
     #[test]
     fn finds_case_and_accent_insensitive_project_and_file_names_without_following_symlink_cycles() {
         let root = tempfile::tempdir().unwrap();
-        let project = root.path().join("OdontoFlów Projeto"); fs::create_dir(&project).unwrap();
+        let project = root.path().join("OdontoFlów Projeto");
+        fs::create_dir(&project).unwrap();
         fs::write(project.join("ReadMe.MD"), "conteúdo local").unwrap();
         symlink(root.path(), project.join("ciclo")).unwrap();
-        let req = request(LocalAction::ReadFile, Some("README.md"), Some("odontoflow projeto"), Some(root.path()), None);
+        let req = request(
+            LocalAction::ReadFile,
+            Some("README.md"),
+            Some("odontoflow projeto"),
+            Some(root.path()),
+            None,
+        );
         let result = execute(req);
-        assert_eq!(result.status, "success"); assert!(result.path.unwrap().ends_with("ReadMe.MD")); assert_eq!(result.content.as_deref(), Some("conteúdo local"));
+        assert_eq!(result.status, "success");
+        assert!(result.path.unwrap().ends_with("ReadMe.MD"));
+        assert_eq!(result.content.as_deref(), Some("conteúdo local"));
     }
 
     #[test]
     fn duplicate_projects_are_ambiguous_and_selection_continues_the_read() {
         let root = tempfile::tempdir().unwrap();
-        let first = root.path().join("one/OdontoFlow"); let second = root.path().join("two/OdontoFlow");
-        fs::create_dir_all(&first).unwrap(); fs::create_dir_all(&second).unwrap();
-        fs::write(first.join("README.md"), "primeiro").unwrap(); fs::write(second.join("README.md"), "segundo").unwrap();
-        let ambiguous = execute(request(LocalAction::ReadFile, Some("README.md"), Some("OdontoFlow"), Some(root.path()), None));
-        assert_eq!(ambiguous.status, "ambiguous"); assert_eq!(ambiguous.results.len(), 2);
-        let selected = execute(request(LocalAction::ReadFile, Some("README.md"), Some("OdontoFlow"), Some(root.path()), Some(Path::new(&second))));
-        assert_eq!(selected.status, "success"); assert_eq!(selected.content.as_deref(), Some("segundo"));
+        let first = root.path().join("one/OdontoFlow");
+        let second = root.path().join("two/OdontoFlow");
+        fs::create_dir_all(&first).unwrap();
+        fs::create_dir_all(&second).unwrap();
+        fs::write(first.join("README.md"), "primeiro").unwrap();
+        fs::write(second.join("README.md"), "segundo").unwrap();
+        let ambiguous = execute(request(
+            LocalAction::ReadFile,
+            Some("README.md"),
+            Some("OdontoFlow"),
+            Some(root.path()),
+            None,
+        ));
+        assert_eq!(ambiguous.status, "ambiguous");
+        assert_eq!(ambiguous.results.len(), 2);
+        let selected = execute(request(
+            LocalAction::ReadFile,
+            Some("README.md"),
+            Some("OdontoFlow"),
+            Some(root.path()),
+            Some(Path::new(&second)),
+        ));
+        assert_eq!(selected.status, "success");
+        assert_eq!(selected.content.as_deref(), Some("segundo"));
     }
 
     #[test]
     fn reports_missing_file_project_and_search_folder() {
         let root = tempfile::tempdir().unwrap();
-        let missing_file = execute(request(LocalAction::ReadFile, Some("README.md"), Some("OdontoFlow"), Some(root.path()), None));
+        let missing_file = execute(request(
+            LocalAction::ReadFile,
+            Some("README.md"),
+            Some("OdontoFlow"),
+            Some(root.path()),
+            None,
+        ));
         assert_eq!(missing_file.status, "not_found");
-        let missing_project = execute(request(LocalAction::OpenProject, None, Some("OdontoFlow"), Some(root.path()), None));
+        let missing_project = execute(request(
+            LocalAction::OpenProject,
+            None,
+            Some("OdontoFlow"),
+            Some(root.path()),
+            None,
+        ));
         assert_eq!(missing_project.status, "not_found");
-        let missing_root = execute(request(LocalAction::Search, Some("README.md"), None, Some(&root.path().join("inexistente")), None));
+        let missing_root = execute(request(
+            LocalAction::Search,
+            Some("README.md"),
+            None,
+            Some(&root.path().join("inexistente")),
+            None,
+        ));
         assert_eq!(missing_root.status, "error");
     }
 
     #[test]
     fn resolves_named_projects_folder_relative_to_the_home_directory() {
         let home = tempfile::tempdir().unwrap();
-        let projects = home.path().join("Projetos"); fs::create_dir(&projects).unwrap();
-        assert_eq!(resolve_search_root_from(home.path(), Some("Projetos")).unwrap(), projects);
-        assert_eq!(resolve_search_root_from(home.path(), Some("~/Projetos")).unwrap(), projects);
+        let projects = home.path().join("Projetos");
+        fs::create_dir(&projects).unwrap();
+        assert_eq!(
+            resolve_search_root_from(home.path(), Some("Projetos")).unwrap(),
+            projects
+        );
+        assert_eq!(
+            resolve_search_root_from(home.path(), Some("~/Projetos")).unwrap(),
+            projects
+        );
     }
 
     #[test]
     fn reads_text_limits_large_content_and_rejects_binary_and_invalid_encoding() {
-        let root = tempfile::tempdir().unwrap(); let file = root.path().join("arquivo com espaço.txt");
-        fs::write(&file, "texto").unwrap(); assert_eq!(read_file_at(&file).content.as_deref(), Some("texto"));
-        fs::write(&file, vec![b'x'; MAX_READ_BYTES + 20]).unwrap(); let large = read_file_at(&file); assert!(large.truncated); assert_eq!(large.content.unwrap().len(), MAX_READ_BYTES);
-        fs::write(&file, [b'x', 0, b'y']).unwrap(); assert_eq!(read_file_at(&file).status, "error");
-        fs::write(&file, [0xff, 0xfe]).unwrap(); assert!(read_file_at(&file).message.contains("UTF-8"));
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("arquivo com espaço.txt");
+        fs::write(&file, "texto").unwrap();
+        assert_eq!(read_file_at(&file).content.as_deref(), Some("texto"));
+        fs::write(&file, vec![b'x'; MAX_READ_BYTES + 20]).unwrap();
+        let large = read_file_at(&file);
+        assert!(large.truncated);
+        assert_eq!(large.content.unwrap().len(), MAX_READ_BYTES);
+        fs::write(&file, [b'x', 0, b'y']).unwrap();
+        assert_eq!(read_file_at(&file).status, "error");
+        fs::write(&file, [0xff, 0xfe]).unwrap();
+        assert!(read_file_at(&file).message.contains("UTF-8"));
     }
 
     #[test]
     fn lists_directory_and_open_uses_simulated_executable_with_one_path_argument() {
-        let root = tempfile::tempdir().unwrap(); let project = root.path().join("Projeto com espaço"); fs::create_dir(&project).unwrap();
-        fs::write(project.join("a.txt"), "a").unwrap(); assert_eq!(list_directory_at(&project).results.len(), 1);
-        let capture = root.path().join("captured"); let program = root.path().join("code-simulado");
-        fs::write(&program, format!("#!/bin/sh\nprintf '%s' \"$1\" > '{}'\n", capture.display())).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Projeto com espaço");
+        fs::create_dir(&project).unwrap();
+        fs::write(project.join("a.txt"), "a").unwrap();
+        assert_eq!(list_directory_at(&project).results.len(), 1);
+        let capture = root.path().join("captured");
+        let program = root.path().join("code-simulado");
+        fs::write(
+            &program,
+            format!("#!/bin/sh\nprintf '%s' \"$1\" > '{}'\n", capture.display()),
+        )
+        .unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        let mut child = launch_code(program.as_os_str(), &project).unwrap(); assert!(child.wait().unwrap().success());
-        assert_eq!(fs::read_to_string(capture).unwrap(), project.to_string_lossy());
-        assert_eq!(launch_code(root.path().join("missing-code").as_os_str(), &project).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        let mut child = launch_code(program.as_os_str(), &project).unwrap();
+        assert!(child.wait().unwrap().success());
+        assert_eq!(
+            fs::read_to_string(capture).unwrap(),
+            project.to_string_lossy()
+        );
+        assert_eq!(
+            launch_code(root.path().join("missing-code").as_os_str(), &project)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::NotFound
+        );
     }
 
     #[test]
     fn search_finds_single_and_multiple_candidates() {
-        let root = tempfile::tempdir().unwrap(); let p1 = root.path().join("one"); let p2 = root.path().join("two");
-        fs::create_dir(&p1).unwrap(); fs::create_dir(&p2).unwrap(); fs::write(p1.join("README.md"), "1").unwrap(); fs::write(p2.join("README.md"), "2").unwrap();
-        let one = execute(request(LocalAction::Search, Some("README.md"), None, Some(&p1), None)); assert_eq!(one.results.len(), 1);
-        let many = execute(request(LocalAction::Search, Some("README.md"), None, Some(root.path()), None)); assert_eq!(many.results.len(), 2);
+        let root = tempfile::tempdir().unwrap();
+        let p1 = root.path().join("one");
+        let p2 = root.path().join("two");
+        fs::create_dir(&p1).unwrap();
+        fs::create_dir(&p2).unwrap();
+        fs::write(p1.join("README.md"), "1").unwrap();
+        fs::write(p2.join("README.md"), "2").unwrap();
+        let one = execute(request(
+            LocalAction::Search,
+            Some("README.md"),
+            None,
+            Some(&p1),
+            None,
+        ));
+        assert_eq!(one.results.len(), 1);
+        let many = execute(request(
+            LocalAction::Search,
+            Some("README.md"),
+            None,
+            Some(root.path()),
+            None,
+        ));
+        assert_eq!(many.results.len(), 2);
 
-        let project = root.path().join("Projetos/OdontoFlow"); fs::create_dir_all(&project).unwrap(); fs::write(project.join("ReadMe.MD"), "conteúdo").unwrap();
-        let scoped = execute(request(LocalAction::Search, Some("README.md"), Some("odontoflow"), Some(&root.path().join("Projetos")), None));
-        assert_eq!(scoped.status, "success"); assert_eq!(scoped.results.len(), 1); assert!(scoped.results[0].path.ends_with("ReadMe.MD"));
+        let project = root.path().join("Projetos/OdontoFlow");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join("ReadMe.MD"), "conteúdo").unwrap();
+        let scoped = execute(request(
+            LocalAction::Search,
+            Some("README.md"),
+            Some("odontoflow"),
+            Some(&root.path().join("Projetos")),
+            None,
+        ));
+        assert_eq!(scoped.status, "success");
+        assert_eq!(scoped.results.len(), 1);
+        assert!(scoped.results[0].path.ends_with("ReadMe.MD"));
     }
 
     #[test]

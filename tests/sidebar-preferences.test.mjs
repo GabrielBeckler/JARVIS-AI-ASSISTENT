@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dropWithinSection, filterConversations, moveWithinSection, normalizeSidebarPreferences, orderConversations, restoreSidebarPreferences } from "../src/sidebarPreferences.js";
+import {
+  dropWithinSection,
+  filterConversations,
+  moveWithinSection,
+  normalizeSidebarPreferences,
+  orderConversations,
+  restoreSidebarPreferences,
+} from "../src/features/chat/sidebarPreferences.js";
 
 const conversations = [
   { id: "recent-a", title: "Plano Alpha", updatedAt: 10 },

@@ -37,7 +37,10 @@ def remove_call(text):
 
 
 def emit(stage, detail=None, text=None):
-    print(json.dumps({"stage": stage, "detail": detail, "text": text}, ensure_ascii=False), flush=True)
+    print(
+        json.dumps({"stage": stage, "detail": detail, "text": text}, ensure_ascii=False),
+        flush=True,
+    )
 
 
 class Detector:
@@ -47,9 +50,15 @@ class Detector:
         SetLogLevel(-2)
         model = Model(str(model_path))
         if model.vosk_model_find_word("jota") < 0:
-            raise ValueError("O modelo do Vosk não contém a pronúncia de “Jota”. Instale o modelo português indicado no README.")
+            raise ValueError(
+                "O modelo do Vosk não contém a pronúncia de “Jota”. "
+                "Instale o modelo português indicado no README."
+            )
         # “Hey” is often pronounced like “ei” and is absent from this lexicon.
-        greetings = [g for g in GREETINGS if all(model.vosk_model_find_word(w) >= 0 for w in g.split())]
+        greetings = [
+            greeting for greeting in GREETINGS
+            if all(model.vosk_model_find_word(word) >= 0 for word in greeting.split())
+        ]
         grammar = ["[unk]", "jota", *(g + " jota" for g in greetings)]
         grammar.extend(w for w in DECOYS if model.vosk_model_find_word(w) >= 0)
         self.model = model
@@ -86,12 +95,17 @@ class Detector:
             word = words[index]
             duration = word["end"] - word["start"]
             confidence = word.get("conf", 0)
-            enough_evidence = (confidence >= 0.72 and duration >= 0.16) or (confidence >= 0.55 and duration >= 0.33)
+            enough_evidence = (
+                (confidence >= 0.72 and duration >= 0.16)
+                or (confidence >= 0.55 and duration >= 0.33)
+            )
             # Require the call to begin the utterance. A short untranslated greeting
             # is allowed only when the name has strong acoustic evidence.
             early = words[0]["start"] <= 0.24
             short_greeting = index == 0 and 0.32 <= word["start"] <= 0.55 and confidence >= 0.92
-            clipped_bom = prefix == "dia jota" and 0.22 <= words[0]["start"] <= 0.42 and confidence >= 0.90
+            clipped_bom = (
+                prefix == "dia jota" and 0.22 <= words[0]["start"] <= 0.42 and confidence >= 0.90
+            )
             if enough_evidence and ((prefix in CALLS and early) or short_greeting or clipped_bom):
                 candidate = (word["start"], word["end"])
         lag = None
@@ -145,7 +159,9 @@ class Transcription:
                 raise RuntimeError("O Whisper excedeu o tempo para transcrever o pedido.")
             return None
         if status != 0 or not self.output.is_file():
-            raise RuntimeError("O Whisper não conseguiu transcrever. Confira a instalação de voz no README.")
+            raise RuntimeError(
+                "O Whisper não conseguiu transcrever. Confira a instalação de voz no README."
+            )
         return self.output.read_text().strip()
 
     def close(self):
@@ -203,7 +219,9 @@ class Capture:
                 self.wait_for_request()
                 return
             clip = clip[max(0, self.call_end - KEYWORD_OVERLAP):]
-        detail = None if self.quiet >= END_SILENCE else "Fim da fala incerto. Transcrevendo o trecho capturado…"
+        detail = (
+            None if self.quiet >= END_SILENCE else "Fim da fala incerto. Transcrevendo o trecho capturado…"
+        )
         self.report("transcribing", detail)
         self.job = self.transcribe(clip)
 
@@ -252,7 +270,11 @@ class Capture:
                 self.wait_for_request()
             else:
                 self.report("waiting", "Não reconheci o pedido. Chame por Jota para tentar novamente.")
-        elif self.follow_until is not None and self.clip is None and self.clock() >= self.follow_until:
+        elif (
+            self.follow_until is not None
+            and self.clip is None
+            and self.clock() >= self.follow_until
+        ):
             self.reset()
             self.report("waiting")
 
@@ -274,9 +296,13 @@ class Listener:
         try:
             self.diagnostics = tempfile.TemporaryFile()
             self.recorder = subprocess.Popen(
-                ["pw-record", "--raw", "--rate", str(RATE), "--channels", "1", "--format", "s16",
-                 "--latency", "80ms", "--properties", "application.name=J node.name=jota-wake", "-"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=self.diagnostics,
+                [
+                    "pw-record", "--raw", "--rate", str(RATE), "--channels", "1", "--format", "s16",
+                    "--latency", "80ms", "--properties", "application.name=J node.name=jota-wake", "-",
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=self.diagnostics,
             )
             self.selector.register(self.recorder.stdout, selectors.EVENT_READ, "audio")
         except OSError as error:
@@ -306,7 +332,9 @@ class Listener:
         self.diagnostics.seek(0)
         detail = self.diagnostics.read(1024).decode(errors="replace").strip()
         self.stop_recording()
-        message = "Não recebi áudio do microfone. Confira o dispositivo padrão e a permissão de áudio do KDE."
+        message = (
+            "Não recebi áudio do microfone. Confira o dispositivo padrão e a permissão de áudio do KDE."
+        )
         if detail:
             message += " PipeWire: " + detail
         emit("error", message)
@@ -341,7 +369,11 @@ class Listener:
                 if self.resume_at is not None and time.monotonic() >= self.resume_at:
                     self.start_recording()
                 for key, _ in events:
-                    if key.data != "audio" or self.recorder is None or key.fileobj is not self.recorder.stdout:
+                    if (
+                        key.data != "audio"
+                        or self.recorder is None
+                        or key.fileobj is not self.recorder.stdout
+                    ):
                         continue
                     audio = os.read(key.fd, 8192)
                     if not audio:
@@ -377,7 +409,9 @@ def main():
         cli, model = sys.argv[2:4]
         Listener(Capture(detector, lambda clip: Transcription(cli, model, clip))).run()
     except Exception as error:
-        emit("error", f"A escuta de Jota foi interrompida: {error}. Pause e retome para tentar novamente.")
+        emit(
+            "error", f"A escuta de Jota foi interrompida: {error}. Pause e retome para tentar novamente."
+        )
 
 
 if __name__ == "__main__":

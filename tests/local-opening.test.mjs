@@ -5,10 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MarkdownMessage } from "../src/MarkdownMessage.js";
-import { LocalResultPath, LocalToolMessage } from "../src/LocalToolMessage.js";
-import { isSameLocalList, latestLocalContext, localRequestFor, resolveLocalReference } from "../src/localTools.js";
-import { searchQueryFor } from "../src/webSearch.js";
+import { MarkdownMessage } from "../src/components/MarkdownMessage.js";
+import { LocalResultPath, LocalToolMessage } from "../src/features/files/LocalToolMessage.js";
+import {
+  isSameLocalList,
+  latestLocalContext,
+  localRequestFor,
+  resolveLocalReference,
+} from "../src/features/files/localTools.js";
+import { searchQueryFor } from "../src/features/web-search/webSearch.js";
 
 test("routes written and dictated opening commands locally and preserves VS Code", () => {
   const cases = [

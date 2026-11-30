@@ -360,12 +360,25 @@ O suporte a RPM aparece como meta na especificação do produto, mas a configura
 ```text
 .
 ├── public/                 # Recursos estáticos da interface
-├── src/                    # Interface React e configuração de tipos Vite
+├── src/
+│   ├── app/                # Entrada do React, composição, layout e estilos da janela
+│   ├── components/         # Controles e apresentação reutilizáveis
+│   ├── features/
+│   │   ├── chat/           # Conversas, histórico, compositor e preparação das mensagens
+│   │   ├── files/          # Ferramentas locais e apresentação dos resultados
+│   │   ├── system/         # Coleta, contexto e dashboard do computador
+│   │   ├── voice/          # Ditado, leitura e ativação por Jota
+│   │   └── web-search/     # Consultas públicas e fontes das respostas
+│   ├── services/           # Comunicação com o Ollama pelo Tauri
+│   └── assets/             # Recursos da interface
 ├── src-tauri/              # Aplicação nativa, configuração, capacidades e ícones
+├── tests/                  # Suítes Node e Python
 ├── .env.example            # Modelo versionado de configuração local
 ├── package.json            # Scripts e dependências JavaScript
 └── README.md               # Documentação do projeto
 ```
+
+As declarações `.d.ts` ficam junto dos módulos JavaScript que descrevem. Os testes Node importam os módulos `.js` diretamente.
 
 ## Roadmap
 

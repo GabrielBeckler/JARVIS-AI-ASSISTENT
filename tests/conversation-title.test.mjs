@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createConversationTitle, countTitleGraphemes, resolveConversationTitle, validateConversationTitle } from "../src/conversationTitle.js";
-import { renameConversationTitle, restoreConversations } from "../src/chat.js";
+import {
+  createConversationTitle,
+  countTitleGraphemes,
+  resolveConversationTitle,
+  validateConversationTitle,
+} from "../src/features/chat/conversationTitle.js";
+import { renameConversationTitle, restoreConversations } from "../src/features/chat/chat.js";
 
 test("derives one-line titles from the first message with a 120-grapheme limit", () => {
   assert.equal(createConversationTitle("  Olá\n   mundo  "), "Olá mundo");

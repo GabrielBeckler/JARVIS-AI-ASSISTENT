@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chartPath } from "../src/systemChart.js";
+import { chartPath } from "../src/features/system/systemChart.js";
 
 test("plots only values from the last minute using their timestamps", () => {
   assert.equal(chartPath([

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateComposerSize } from "../src/composerSizing.js";
-import { copyResponseText } from "../src/clipboard.js";
+import { calculateComposerSize } from "../src/features/chat/composerSizing.js";
+import { copyResponseText } from "../src/features/chat/clipboard.js";
 
 test("composer sizing grows to ten lines, scrolls beyond it, and shrinks to one line", () => {
   const oneLine = calculateComposerSize(28, 20, 4, 4);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getConversationShortcut } from "../src/conversationShortcuts.js";
+import { getConversationShortcut } from "../src/features/chat/conversationShortcuts.js";
 
 const keyEvent = (key, changes = {}) => ({
   key, ctrlKey: true, altKey: false, metaKey: false, shiftKey: false,

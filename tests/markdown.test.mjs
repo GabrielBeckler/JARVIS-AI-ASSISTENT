@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MarkdownMessage, safeMarkdownUrl } from "../src/MarkdownMessage.js";
-import { restoreConversations } from "../src/chat.js";
+import { MarkdownMessage, safeMarkdownUrl } from "../src/components/MarkdownMessage.js";
+import { restoreConversations } from "../src/features/chat/chat.js";
 
 function render(content) {
   return renderToStaticMarkup(createElement(MarkdownMessage, { content }));

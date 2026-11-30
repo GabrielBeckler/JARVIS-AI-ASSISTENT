@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { exportConversationMarkdown, removeConversation, updateConversationFlags } from "../src/chat.js";
+import {
+  exportConversationMarkdown,
+  removeConversation,
+  updateConversationFlags,
+} from "../src/features/chat/chat.js";
 
 const conversations = [
   { id: "a", title: "Uma", pinned: false, archived: false, messages: [] },

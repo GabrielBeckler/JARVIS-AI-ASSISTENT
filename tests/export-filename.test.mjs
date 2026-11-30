@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeExportFilename } from "../src/exportFilename.js";
+import { sanitizeExportFilename } from "../src/features/chat/exportFilename.js";
 
 test("sanitizes filesystem-invalid export title characters, including quotes and backslashes", () => {
   assert.equal(sanitizeExportFilename('Plano: "A/B"?*<C>|\\D'), "Plano- -A-B----C---D");

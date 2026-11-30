@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clampLayoutWidths, DASHBOARD_MAX_WIDTH, DASHBOARD_MIN_WIDTH, defaultLayoutWidths, getLayoutLimits, restoreLayoutWidths, resizeLayoutArea, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH } from "../src/layoutSizing.js";
+import {
+  clampLayoutWidths,
+  DASHBOARD_MAX_WIDTH,
+  DASHBOARD_MIN_WIDTH,
+  defaultLayoutWidths,
+  getLayoutLimits,
+  restoreLayoutWidths,
+  resizeLayoutArea,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+} from "../src/app/layoutSizing.js";
 
 test("restores saved widths and safely falls back for invalid persistence", () => {
   assert.deepEqual(restoreLayoutWidths(JSON.stringify({ sidebarWidth: 275, dashboardWidth: 330 })), { sidebarWidth: 275, dashboardWidth: 330 });
