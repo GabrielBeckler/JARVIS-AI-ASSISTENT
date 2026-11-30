@@ -48,7 +48,7 @@ O uso do Ollama e a execução local do modelo não exigem uma conta ou uma API 
 | Monitoramento de CPU, GPU, RAM e temperaturas | Coleta local independente por campo; sensores indisponíveis aparecem como N/D |
 | Renderização de respostas | Markdown sem HTML bruto nem imagens remotas automáticas; links são filtrados |
 | Cadastro, pesquisa e permissões de projetos | Gestão de projetos ainda não implementada; a busca atual pesquisa títulos de conversas |
-| Conversa por voz | Microfone, transcrição local e leitura de respostas. Requer PipeWire, whisper.cpp e Piper instalados |
+| Ditado e conversa por voz | Transcrição local para revisão ou conversa com envio e leitura automáticos. Usa PipeWire, whisper.cpp, Piper e Vosk para a conversa contínua |
 | Empacotamento e validação do RPM | Ainda não validados |
 
 O SQLite é a fonte persistente principal depois da inicialização. Conversas antigas em `localStorage` são importadas em uma transação e a chave original não é removida. Os dados do dashboard são leituras da máquina atual, não um inventário fixo de hardware.
@@ -155,7 +155,13 @@ O React chama comandos assíncronos Tauri; o backend Rust faz as requisições p
 
 O J busca fontes automaticamente para perguntas sobre fatos externos, lançamentos, notícias e versões públicas. Pergunte **“Como está o lançamento do GTA VI?”** para testar. **“Pesquise sobre…”** também aciona a busca. Quando a resposta anterior teve fontes, uma continuação curta como **“E no PC?”** pode reaproveitar o assunto da pesquisa.
 
-Perguntas sobre a data e o horário usam o relógio do sistema. Perguntas sobre o computador usam uma nova leitura da mesma coleta que alimenta o dashboard. O espaço disponível é consultado com `df` para os sistemas de arquivos de `/` e da pasta pessoal, que podem compartilhar o mesmo volume. Em uma comparação como **“Minha versão do Fedora é a mais recente?”**, o J consulta a versão instalada e pesquisa a versão pública separadamente. Só os termos públicos da pesquisa vão ao buscador. O Ollama local recebe as evidências e a interface mostra até três fontes abaixo da resposta. Quando a busca falha, o J informa o erro e permite tentar novamente.
+Perguntas sobre a data e o horário usam o relógio do sistema. Perguntas sobre o computador usam uma nova leitura da mesma coleta que alimenta o dashboard. O espaço disponível é consultado com `df` para os sistemas de arquivos de `/` e da pasta pessoal, que podem compartilhar o mesmo volume. Em uma comparação como **“Minha versão do Fedora é a mais recente?”**, o J consulta a versão instalada e pesquisa a versão pública separadamente. Só os termos públicos da pesquisa vão ao buscador.
+
+O J examina os trechos retornados pelo SearXNG e pode fazer uma consulta complementar quando a primeira traz pouca evidência pertinente. O Ollama recebe até quatro trechos. Em resumos de pesquisa, o J confere a correspondência entre cada achado e o trecho citado antes de exibi-lo. A interface mostra os links usados e informa limites da evidência ou falhas da busca. A integração usa os trechos do buscador, sem baixar as páginas completas.
+
+### Redação ENEM
+
+Pedidos de redação passam por planejamento e revisão antes da entrega. O padrão é de quatro parágrafos, com tese, dois argumentos, repertório identificável e proposta de intervenção. É possível pedir outro número de parágrafos. Se o pedido determinar que apenas o texto fornecido seja usado, o J mantém essa base local. A redação revisada aparece em prosa; fontes e limitações ficam abaixo. Os tempos de pesquisa, preparação do contexto e geração são registrados no histórico.
 
 ### SearXNG local sem chave do Ollama
 
@@ -254,7 +260,7 @@ done
 
 O Aurion procura o Whisper e o Piper nos caminhos instalados acima e aceita os executáveis `whisper-cli` e `piper` no PATH como alternativa. Para usar outra pasta com os modelos e executáveis locais, defina `AURION_VOICE_DIR` no ambiente do processo Tauri. O arquivo `ggml-base.bin` deve ser a versão multilíngue. O Whisper recebe `-l pt` e transcreve sem traduzir. A voz Faber é `pt_BR`.
 
-Se o modelo base trocar ou omitir palavras durante o ditado, experimente o Whisper small multilíngue. Ele ocupa mais espaço e pode levar mais tempo para transcrever. O Aurion usa `ggml-small.bin` quando o arquivo está na pasta de voz e usa `ggml-base.bin` quando o small está ausente.
+Se o modelo base trocar ou omitir palavras, experimente o Whisper small multilíngue. Ele ocupa mais espaço e pode levar mais tempo para transcrever. Defina `AURION_WHISPER_MODEL=base` ou `AURION_WHISPER_MODEL=small` ao iniciar o J para usar o mesmo modelo no ditado, no chamado e na conversa contínua. O padrão, `auto`, dá preferência ao Small quando instalado e usa o Base quando o Small está ausente.
 
 ```bash
 voice_dir="${XDG_DATA_HOME:-$HOME/.local/share}/br.com.jarvis.ai/voice"
@@ -271,9 +277,10 @@ mv "$voice_dir/ggml-small.bin.part" "$voice_dir/ggml-small.bin"
 ### Teste no Aurion
 
 1. Confira os dispositivos padrão no painel de som do Fedora ou com `wpctl status`. Abra o aplicativo com `npm run tauri dev` e confirme que o modelo Ollama aparece como pronto na aba **IA**.
-2. Clique no microfone, espere aparecer **Gravando · pode falar**, fale em português e clique novamente para transcrever. A gravação também termina ao atingir 60 segundos. Revise a transcrição no campo de mensagem e clique em enviar. Se já havia texto no campo, a transcrição é acrescentada.
+2. Selecione **Ditado** em **Modo de voz**. Clique no microfone, espere aparecer **Gravando · pode falar**, fale em português e clique novamente para transcrever. A gravação também termina ao atingir 60 segundos. Revise a transcrição acrescentada ao rascunho e clique em enviar.
 3. Aguarde a primeira frase da resposta. Em um envio por ditado, o Aurion sintetiza trechos em ordem enquanto o Ollama ainda pode estar gerando. O texto completo aparece normalmente. Use o botão de voz para interromper a leitura sem cancelar o chat. **Ouvir resposta** também permite reproduzir uma resposta escrita ou já salva.
-4. Confira que é possível continuar digitando e enviando mensagens quando as ferramentas de voz estão ausentes.
+4. Para falar em vários turnos, instale o Vosk e selecione **Conversa por voz → Iniciar conversa por voz**. Espere **Ouvindo**, faça uma pergunta e deixe uma pausa. O J a envia, exibe a transcrição e a resposta no histórico, lê a resposta em voz alta e volta a **Ouvindo**. O rascunho digitado fica no campo de mensagem. A captura usa áudio mono de 16 kHz e encerra cada trecho após cerca de 800 ms de silêncio ou 24 segundos de gravação.
+5. Da segunda pergunta em diante, fale diretamente quando o J estiver ouvindo. Use **Pausar microfone** para suspender a captura ou **Parar resposta** para interromper a leitura e a geração em andamento. A sessão termina ao clicar em **Encerrar conversa por voz**, trocar de conversa, selecionar Ditado ou fechar a janela. A escuta por nome volta ao estado configurado anteriormente.
 
 Os arquivos temporários de áudio e de texto são removidos ao terminar a operação. Só o conteúdo enviado entra no histórico de conversas.
 
@@ -296,13 +303,27 @@ curl -fL --retry 2 -o "$wake_dir/vosk-model-small-pt-0.3.zip" \
 unzip -n "$wake_dir/vosk-model-small-pt-0.3.zip" -d "$wake_dir"
 ```
 
-No chat, selecione **Ativar escuta por Jota**. Quando o indicador mostrar **Aguardando “Jota”**, diga “Oi, Jota, como está meu computador?” de uma vez. Se disser só “Jota”, aguarde o aviso **Estou ouvindo. Pode falar.** e faça o pedido. Revise o texto antes de enviar. O envio usa as mesmas ferramentas do chat e lê a resposta com a voz selecionada. O microfone manual e a reprodução da voz suspendem temporariamente a escuta pelo nome.
+No chat, selecione **Ativar escuta por Jota**. Quando o indicador mostrar **Aguardando “Jota”**, diga “Oi, Jota, como está meu computador?” de uma vez. Se disser só “Jota”, aguarde o aviso **Estou ouvindo. Pode falar.** e faça o pedido em até oito segundos. O chamado segue o modo selecionado. Em Ditado, a fala vai para o rascunho. Em Conversa por voz, o primeiro pedido inicia a sessão e é enviado automaticamente. A gravação manual e a leitura fora de uma sessão suspendem temporariamente a escuta de fundo.
 
 Em **Dashboard → IA → Escuta por Jota**, é possível manter o J na bandeja ao fechar a janela ou iniciar o J na bandeja após o login. O login preserva a escolha entre escutar e ficar pausado. Use o menu da bandeja para abrir o J, pausar ou retomar a escuta, ou encerrar o processo. Para o login, prefira o aplicativo instalado em um caminho permanente. A sessão do KDE controla se a janela que reapareceu também recebe foco.
 
 O [Vosk](https://github.com/alphacep/vosk-api/blob/master/COPYING) e o [modelo português de 31 MB](https://alphacephei.com/vosk/models) usam Apache 2.0 e funcionam offline depois de instalados. O J verifica se “jota” está no vocabulário e configura uma gramática curta com saudações, alternativas e sons desconhecidos. A detecção usa o áudio e mantém até 3,2 segundos em memória para preservar o começo da frase. O Whisper transcreve em português depois do chamado e do fim da fala. Somente o áudio da fala ativada usa um WAV temporário, removido após a transcrição ou o cancelamento. A captura de fundo não depende do Ollama nem usa VRAM.
 
 Ruído, sotaques e conversas que começam com um nome parecido podem afetar a detecção. Se o PipeWire perder áudio, o indicador mostra o erro e a escuta tenta reconectar ao microfone padrão. O modelo não identifica quem falou.
+
+### Interromper uma resposta e ajustar o áudio
+
+- **“Jota” ou botão** é o padrão. Diga “Jota” durante a resposta para parar e continue com a pergunta na mesma frase ou depois do aviso. O Vosk é usado aqui mesmo com a escuta de fundo desativada. O botão **Parar resposta** também funciona enquanto o J está pensando.
+- **Fala ou botão** usa o nível de ruído recente e exige várias janelas de energia com variação de amplitude. A captura preserva o início da fala. O ajuste padrão exige 480 ms de som compatível com fala. Use `AURION_VOICE_INTERRUPT_MS` (240 a 1200 ms) e `AURION_VOICE_RMS` (60 a 4000 em PCM de 16 bits, padrão 180) antes de iniciar o aplicativo. Música com voz, fala de outras pessoas e eco podem passar pelo filtro. Prefira fones ou uma entrada com cancelamento de eco para usar essa opção.
+- **Somente botão** fecha a captura enquanto há uma resposta. Nas três opções, o J aguarda de 240 a 450 ms ao reabrir a escuta após a reprodução para reduzir o eco residual.
+
+O J segue os dispositivos padrão do PipeWire, selecionáveis em **Configurações do Sistema → Áudio** no KDE. Se você já usa um par de nós com cancelamento de eco do PipeWire, inicie o aplicativo configurando os nomes desses nós. A entrada recebe áudio filtrado e a saída fornece a referência de áudio do Piper ao filtro. Use `wpctl status -n` para conferir os nomes. Consulte a configuração do [módulo de cancelamento de eco do PipeWire](https://docs.pipewire.org/1.2/page_module_echo_cancel.html).
+
+```bash
+AURION_VOICE_SOURCE=nome_da_fonte_filtrada \
+AURION_VOICE_SINK=nome_da_saida_de_referencia \
+npm run tauri dev
+```
 
 Para rodar os testes da captura simulada e das pronúncias sintéticas, instale também eSpeak NG e FFmpeg e execute na raiz do projeto:
 

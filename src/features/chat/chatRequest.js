@@ -10,14 +10,20 @@ import {
   systemEvidence,
   systemQuestionFor,
 } from "../system/systemContext.js";
-import { searchQueryFor } from "../web-search/webSearch.js";
+import { planWebResearch } from "../web-search/webSearch.js";
+import { essayRequestFor, usesOnlyProvidedText } from "./essayRequest.js";
 
 /** @param {string} content @param {readonly import("./ollama.js").StoredMessage[]} history */
 export function planChatRequest(content, history) {
+  const essay = essayRequestFor(content);
+  const providedOnly = usesOnlyProvidedText(content);
+  const research = planWebResearch(content, history, essay);
   return {
-    clock: isClockQuestion(content),
-    system: systemQuestionFor(content, history),
-    webQuery: searchQueryFor(content, { history }),
+    clock: !providedOnly && isClockQuestion(content),
+    system: providedOnly ? null : systemQuestionFor(content, history),
+    webQuery: research?.query,
+    ...(research && { research }),
+    ...(essay && { essay: { ...essay, topic: essay.topic || research?.topic } }),
   };
 }
 
@@ -39,7 +45,7 @@ export async function prepareChatRequest(
   { dictated, getSnapshot, clock = readSystemClock, isCurrent },
 ) {
   if (!isCurrent()) return null;
-  const clockReading = plan.clock ? clock() : undefined;
+  const clockReading = plan.clock || plan.research ? clock() : undefined;
   let system;
   if (plan.system) {
     let snapshot = null;
@@ -54,13 +60,14 @@ export async function prepareChatRequest(
   const instructions = createLocalChatInstructions({
     clock: clockReading,
     system,
-    hasWebSearch: Boolean(plan.webQuery),
+    hasWebSearch: Boolean(plan.research),
   });
   return {
     messages: limitChatContext(
       [instructions, ...toChatContext(history), { role: "user", content }],
-      plan.webQuery ? 7_000 : undefined,
+      plan.essay ? 5_500 : plan.research ? 6_500 : undefined,
     ),
-    think: plan.webQuery || plan.clock ? false : resolveChatThinking(content, dictated),
+    think:
+      plan.research || plan.essay || plan.clock ? false : resolveChatThinking(content, dictated),
   };
 }

@@ -66,7 +66,8 @@ import {
 } from "../features/files/localTools.js";
 import { getSystemSnapshot } from "../features/system/systemMonitor";
 import { useLocalVoice } from "../features/voice/useLocalVoice";
-import { acknowledgeWakeTranscript, useWakeWord } from "../features/voice/useWakeWord";
+import { useVoiceConversation, type SpokenRequest } from "../features/voice/useVoiceConversation";
+import { useWakeWord } from "../features/voice/useWakeWord";
 import { appendWebSources } from "../features/web-search/webSearch.js";
 import {
   cancelOllamaChat,
@@ -158,6 +159,7 @@ function App() {
   const [clockNow, setClockNow] = useState(0);
   const [statusError, setStatusError] = useState("");
   const activeRequestsRef = useRef(new Map<string, string>());
+  const requestTextRef = useRef(new Map<string, string>());
   const firstContentVisibleRef = useRef(new Map<string, number>());
   const preserveLegacyCopyRef = useRef(false);
   const statusCheckRef = useRef(0);
@@ -192,31 +194,6 @@ function App() {
   }, []);
   const voice = useLocalVoice(active.id, acceptDictation);
   const wake = useWakeWord();
-  const wakeConversation = useRef<string | null>(null);
-  const acknowledgedWake = useRef(0);
-  useEffect(() => {
-    const snapshot = wake.snapshot;
-    if (!snapshot || chatStoreStatus === "checking") return;
-    if (["capturing", "awaiting_request", "transcribing"].includes(snapshot.stage)) {
-      wakeConversation.current ??= active.id;
-    }
-    const pending = snapshot.transcripts.filter(
-      (transcript) => transcript.id > acknowledgedWake.current,
-    );
-    if (pending.length) {
-      const target = wakeConversation.current ?? active.id;
-      const id = conversations.some((conversation) => conversation.id === target)
-        ? target
-        : active.id;
-      acceptDictation(id, pending.map((transcript) => transcript.text).join("\n"));
-      const newest = pending[pending.length - 1].id;
-      acknowledgedWake.current = newest;
-      void acknowledgeWakeTranscript(newest).catch(() => undefined);
-    }
-    if (!["capturing", "awaiting_request", "transcribing"].includes(snapshot.stage)) {
-      wakeConversation.current = null;
-    }
-  }, [wake.snapshot, chatStoreStatus, active.id, conversations, acceptDictation]);
   const voiceStage = voice.state.stage;
   const voiceBusy = voiceStage !== "idle" && voiceStage !== "error";
   const renameValidation = renameDialog ? validateConversationTitle(renameDialog.value) : null;
@@ -741,6 +718,7 @@ function App() {
     event?: FormEvent,
     retryMessageId?: string,
     localSelection?: { messageId: string; path: string },
+    spoken?: SpokenRequest,
   ) => {
     event?.preventDefault();
     if (chatStoreStatus === "checking") return;
@@ -755,7 +733,8 @@ function App() {
         )
       : undefined;
     if (retryMessageId && !retrying) return;
-    const content = localSelection?.path ?? retrying?.content ?? draft.trim();
+    const content =
+      spoken?.content.trim() ?? localSelection?.path ?? retrying?.content ?? draft.trim();
     if (!content) return;
     const choiceId = localSelection?.messageId ?? pendingLocalMessage?.id;
     const choice = choiceId ? localChoices[choiceId] : undefined;
@@ -772,12 +751,18 @@ function App() {
         ? { intent: choice.intent, selectedPath: localSelection.path, reference: undefined }
         : parsed;
     const localIntent = localRequest?.intent;
-    const readAnswer = retrying
-      ? Boolean(retrying.id && dictatedQuestions.current.has(retrying.id))
-      : !localSelection && dictatedDrafts.current.delete(conversation.id);
+    const readAnswer =
+      Boolean(spoken) ||
+      (retrying
+        ? Boolean(retrying.id && dictatedQuestions.current.has(retrying.id))
+        : !localSelection && dictatedDrafts.current.delete(conversation.id));
     if (activeId !== conversation.id) setActiveId(conversation.id);
 
-    const requestContext = createRequestContext(conversation.id, crypto.randomUUID(), model);
+    const requestContext = createRequestContext(
+      conversation.id,
+      spoken?.requestId ?? crypto.randomUUID(),
+      model,
+    );
     const { conversationId, requestId, model: requestedModel } = requestContext;
     const history = retrying
       ? conversation.messages.slice(0, conversation.messages.indexOf(retrying))
@@ -786,7 +771,8 @@ function App() {
     const isCurrent = () => isCurrentRequest(activeRequestsRef.current, conversationId, requestId);
     const now = Date.now();
     const startedAt = performance.now();
-    if (readAnswer) voice.startReply(conversationId, requestId);
+    if (readAnswer)
+      voice.startReply(conversationId, requestId, spoken?.sessionId, spoken?.onPlaying);
     scrollPositionsRef.current.set(conversationId, { scrollTop: 0, followBottom: true });
     const userMessage: Message = {
       ...(retrying ?? {}),
@@ -821,8 +807,10 @@ function App() {
         : plan?.clock
           ? "Consultando relógio do sistema"
           : plan?.webQuery
-            ? "Pesquisando na web"
-            : undefined);
+            ? "Pesquisando fontes"
+            : plan?.essay
+              ? "Preparando redação"
+              : undefined);
     setStreamingByConversation((items) => ({
       ...items,
       [conversationId]: {
@@ -850,7 +838,7 @@ function App() {
       delete next[conversationId];
       return next;
     });
-    if (!retrying && !localSelection)
+    if (!retrying && !localSelection && !spoken)
       setDraftsByConversation((drafts) => setConversationDraft(drafts, conversationId, ""));
     setConversations((items) =>
       (items.length ? items : [conversation]).map((item) => {
@@ -983,18 +971,23 @@ function App() {
           });
         if (readAnswer) {
           dictatedQuestions.current.delete(userMessage.id!);
+          spoken?.onFirstText();
           voice.finishReply(requestId, result?.message ?? localAnswer);
         }
         return;
       }
       if (!plan) return;
+      const contextStartedAt = performance.now();
       const prepared = await prepareChatRequest(content, history, plan, {
         dictated: readAnswer,
         getSnapshot: () => getSystemSnapshot(true),
         isCurrent,
       });
       if (!prepared || !isCurrent()) return;
-      setPhase(plan.webQuery ? "Pesquisando na web" : undefined);
+      const frontendContextMs = Math.round(performance.now() - contextStartedAt);
+      setPhase(
+        plan.research ? "Pesquisando fontes" : plan.essay ? "Preparando redação" : undefined,
+      );
       const request = streamOllamaChat(
         ollamaBaseUrl,
         requestedModel,
@@ -1005,6 +998,8 @@ function App() {
         (fragment) => {
           if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
           answer += fragment;
+          requestTextRef.current.set(requestId, answer);
+          spoken?.onFirstText();
           if (readAnswer) voice.appendReply(requestId, fragment);
           setStreamingByConversation((items) => {
             const previous = items[conversationId];
@@ -1015,14 +1010,24 @@ function App() {
             };
           });
         },
-        plan.webQuery,
-        () => setPhase(),
+        { research: plan.research, essay: plan.essay, onPhase: setPhase },
       );
       const completion = await request.completion;
       if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
       const completedAt = performance.now();
-      if (answer)
-        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+      if (answer) {
+        await new Promise<void>((resolve) => {
+          // A hidden or occluded WebView can suspend animation frames.
+          const frame = window.requestAnimationFrame(() => {
+            window.clearTimeout(fallback);
+            resolve();
+          });
+          const fallback = window.setTimeout(() => {
+            window.cancelAnimationFrame(frame);
+            resolve();
+          }, 100);
+        });
+      }
       if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
       statusCheckRef.current += 1;
       setServiceStatus("available");
@@ -1040,17 +1045,31 @@ function App() {
         return appendAssistantOnce(sent, conversationId, requestId, {
           id: crypto.randomUUID(),
           role: "assistant",
-          content: appendWebSources(completion.content || answer, completion.sources),
+          content: appendWebSources(
+            completion.content || answer,
+            completion.sources,
+            completion.notice ?? undefined,
+          ),
           model: completion.model || requestedModel,
           createdAt: Date.now(),
           requestId,
           delivery: "sent",
-          metrics: { firstContentMs, totalElapsedMs, ollamaTotalMs, tokensPerSecond },
+          metrics: {
+            firstContentMs:
+              firstContentMs ?? (plan.essay || plan.research?.verified ? totalElapsedMs : null),
+            totalElapsedMs,
+            ollamaTotalMs,
+            tokensPerSecond,
+            searchMs: completion.timings?.searchMs,
+            contextMs: frontendContextMs + (completion.timings?.contextMs ?? 0),
+            generationMs: completion.timings?.generationMs,
+          },
         }).map((item) => (item.id === conversationId ? { ...item, updatedAt: Date.now() } : item));
       });
       firstContentVisibleRef.current.delete(requestId);
       if (readAnswer) {
         dictatedQuestions.current.delete(userMessage.id!);
+        spoken?.onFirstText();
         const tail = completion.content?.startsWith(answer)
           ? completion.content.slice(answer.length)
           : "";
@@ -1060,7 +1079,7 @@ function App() {
       if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
       if (readAnswer) voice.stopReply(requestId);
       const result = normalizeOllamaError(error);
-      if (!localIntent && result.kind !== "web_search") {
+      if (!localIntent && result.kind !== "web_search" && result.kind !== "essay") {
         statusCheckRef.current += 1;
         if (["connection", "timeout", "configuration"].includes(result.kind)) {
           setServiceStatus("unavailable");
@@ -1100,6 +1119,7 @@ function App() {
         return next;
       });
     } finally {
+      requestTextRef.current.delete(requestId);
       if (isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) {
         setRequestState(conversationId, null);
         setStreamingByConversation((items) => {
@@ -1116,6 +1136,8 @@ function App() {
     if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
     voice.stopReply(requestId);
     const stream = streamingByConversation[conversationId];
+    const partial = requestTextRef.current.get(requestId) ?? stream?.content;
+    requestTextRef.current.delete(requestId);
     void cancelOllamaChat(requestId).catch(() => undefined);
     setRequestState(conversationId, null);
     firstContentVisibleRef.current.delete(requestId);
@@ -1126,7 +1148,7 @@ function App() {
     });
     setErrorsByConversation((items) => ({
       ...items,
-      [conversationId]: stream?.content
+      [conversationId]: partial
         ? "Geração cancelada. O trecho parcial foi preservado como incompleto e não será enviado ao modelo."
         : "Geração cancelada antes do primeiro trecho de texto.",
     }));
@@ -1140,17 +1162,17 @@ function App() {
           ?.id ?? "",
         { delivery: "failed" },
       );
-      if (stream?.content) {
+      if (partial) {
         next = appendAssistantOnce(next, conversationId, `${requestId}:partial`, {
           id: crypto.randomUUID(),
           role: "assistant",
-          content: stream.content,
-          model: stream.model,
+          content: partial,
+          model: stream?.model ?? modelRef.current,
           createdAt: Date.now(),
           requestId: `${requestId}:partial`,
           delivery: "failed",
           metrics: {
-            firstContentMs: stream.firstContentMs,
+            firstContentMs: stream?.firstContentMs ?? null,
             totalElapsedMs: null,
             ollamaTotalMs: null,
             tokensPerSecond: null,
@@ -1160,6 +1182,27 @@ function App() {
       return next;
     });
   };
+
+  const voiceConversation = useVoiceConversation({
+    conversationId: active.id,
+    restoring: chatStoreStatus === "checking",
+    sending: Boolean(activeRequestId),
+    voice,
+    wake,
+    onDraft: (id, text) =>
+      acceptDictation(conversations.some((item) => item.id === id) ? id : active.id, text),
+    onRequest: (request) => {
+      if (
+        active.id !== request.conversationId ||
+        chatStoreStatus === "checking" ||
+        activeRequestsRef.current.has(active.id)
+      )
+        return false;
+      void sendMessage(undefined, undefined, undefined, request);
+      return true;
+    },
+    onCancel: cancelGeneration,
+  });
 
   return (
     <div className="app-shell" ref={appShellRef} style={layoutStyle}>
@@ -1307,7 +1350,7 @@ function App() {
               activeRequestId={activeRequestId}
               activeStream={activeStream}
               clockNow={clockNow}
-              voiceBusy={voiceBusy}
+              voiceBusy={voiceBusy || voiceConversation.active}
               copyFeedbackByKey={copyFeedbackByKey}
               localOutputs={localOutputs}
               hasLocalChoice={(id) => Boolean(localChoices[id])}
@@ -1360,12 +1403,13 @@ function App() {
             isRestoring={chatStoreStatus === "checking"}
             isSending={Boolean(activeRequestId)}
             voice={voice}
-            voiceBusy={voiceBusy}
             wake={wake}
+            voiceConversation={voiceConversation}
             onDraftChange={updateActiveDraft}
             onSend={sendMessage}
             onCancel={() => {
-              if (activeRequestId) cancelGeneration(active.id, activeRequestId);
+              if (voiceConversation.answering) voiceConversation.stopAnswer();
+              else if (activeRequestId) cancelGeneration(active.id, activeRequestId);
             }}
             onJumpToLatest={jumpToLatest}
           />

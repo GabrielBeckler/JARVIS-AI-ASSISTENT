@@ -28,6 +28,8 @@ test("keeps local tasks, known hardware facts and conversational questions offli
   assert.equal(searchQueryFor("Escreva uma mensagem sobre o lançamento de GTA VI."), undefined);
   assert.equal(searchQueryFor("Quero que você me fale o que é uma memória RAM em uma frase."), undefined);
   assert.equal(searchQueryFor("Quanto é 2 + 2?"), undefined);
+  assert.equal(searchQueryFor("Qual é a palavra que eu acabei de mencionar?"), undefined);
+  assert.equal(searchQueryFor("Qual é o número que você acabou de dizer?"), undefined);
   assert.equal(searchQueryFor("Qual a data de hoje?"), undefined);
   assert.equal(searchQueryFor("Em que ano estamos?"), undefined);
   assert.equal(searchQueryFor("Qual Fedora está instalado?"), undefined);

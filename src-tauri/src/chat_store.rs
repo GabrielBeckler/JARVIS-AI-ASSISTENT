@@ -78,6 +78,12 @@ pub struct MessageMetrics {
     pub ollama_total_ms: Option<f64>,
     #[serde(default)]
     pub tokens_per_second: Option<f64>,
+    #[serde(default)]
+    pub search_ms: Option<f64>,
+    #[serde(default)]
+    pub context_ms: Option<f64>,
+    #[serde(default)]
+    pub generation_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -316,6 +322,9 @@ fn decode_legacy_message(
             total_elapsed_ms: metrics.get("totalElapsedMs").and_then(Value::as_f64),
             ollama_total_ms: metrics.get("ollamaTotalMs").and_then(Value::as_f64),
             tokens_per_second: metrics.get("tokensPerSecond").and_then(Value::as_f64),
+            search_ms: metrics.get("searchMs").and_then(Value::as_f64),
+            context_ms: metrics.get("contextMs").and_then(Value::as_f64),
+            generation_ms: metrics.get("generationMs").and_then(Value::as_f64),
         });
     Ok(ChatMessage {
         id,
@@ -402,6 +411,16 @@ async fn ensure_schema(pool: &SqlitePool) -> Result<(), String> {
         sqlx::query("INSERT INTO schema_migrations (version, description) VALUES (2, 'conversation_pin_archive_flags')")
             .execute(&mut *transaction).await.map_err(database_error)?;
     }
+    if version.unwrap_or(0) < 3 {
+        sqlx::raw_sql("ALTER TABLE messages ADD COLUMN search_ms REAL; ALTER TABLE messages ADD COLUMN context_ms REAL; ALTER TABLE messages ADD COLUMN generation_ms REAL;")
+            .execute(&mut *transaction).await.map_err(database_error)?;
+        sqlx::query(
+            "INSERT INTO schema_migrations (version, description) VALUES (3, 'chat_phase_timings')",
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(database_error)?;
+    }
     transaction.commit().await.map_err(database_error)
 }
 
@@ -449,13 +468,16 @@ async fn insert_message(
     message: &ChatMessage,
 ) -> Result<(), String> {
     let metrics = message.metrics.as_ref();
-    sqlx::query("INSERT INTO messages (conversation_id, id, position, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)")
+    sqlx::query("INSERT INTO messages (conversation_id, id, position, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second, search_ms, context_ms, generation_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)")
         .bind(conversation_id).bind(&message.id).bind(position as i64).bind(message.role.as_str()).bind(&message.content)
         .bind(&message.model).bind(message.created_at).bind(&message.request_id).bind(&message.delivery)
         .bind(metrics.and_then(|metrics| metrics.first_content_ms))
         .bind(metrics.and_then(|metrics| metrics.total_elapsed_ms))
         .bind(metrics.and_then(|metrics| metrics.ollama_total_ms))
         .bind(metrics.and_then(|metrics| metrics.tokens_per_second))
+        .bind(metrics.and_then(|metrics| metrics.search_ms))
+        .bind(metrics.and_then(|metrics| metrics.context_ms))
+        .bind(metrics.and_then(|metrics| metrics.generation_ms))
         .execute(&mut **transaction).await.map_err(database_error)?;
     Ok(())
 }
@@ -493,13 +515,16 @@ async fn save_pool(pool: &SqlitePool, conversations: &[ChatConversation]) -> Res
             .execute(&mut *transaction).await.map_err(database_error)?;
         for (message_position, message) in conversation.messages.iter().enumerate() {
             let metrics = message.metrics.as_ref();
-            sqlx::query("INSERT INTO messages (conversation_id, id, position, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(conversation_id, id) DO UPDATE SET position=excluded.position, role=excluded.role, content=excluded.content, model=excluded.model, created_at=excluded.created_at, request_id=excluded.request_id, delivery=excluded.delivery, first_content_ms=excluded.first_content_ms, total_elapsed_ms=excluded.total_elapsed_ms, ollama_total_ms=excluded.ollama_total_ms, tokens_per_second=excluded.tokens_per_second")
+            sqlx::query("INSERT INTO messages (conversation_id, id, position, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second, search_ms, context_ms, generation_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) ON CONFLICT(conversation_id, id) DO UPDATE SET position=excluded.position, role=excluded.role, content=excluded.content, model=excluded.model, created_at=excluded.created_at, request_id=excluded.request_id, delivery=excluded.delivery, first_content_ms=excluded.first_content_ms, total_elapsed_ms=excluded.total_elapsed_ms, ollama_total_ms=excluded.ollama_total_ms, tokens_per_second=excluded.tokens_per_second, search_ms=excluded.search_ms, context_ms=excluded.context_ms, generation_ms=excluded.generation_ms")
                 .bind(&conversation.id).bind(&message.id).bind(message_position as i64).bind(message.role.as_str()).bind(&message.content)
                 .bind(&message.model).bind(message.created_at).bind(&message.request_id).bind(&message.delivery)
                 .bind(metrics.and_then(|metrics| metrics.first_content_ms))
                 .bind(metrics.and_then(|metrics| metrics.total_elapsed_ms))
                 .bind(metrics.and_then(|metrics| metrics.ollama_total_ms))
                 .bind(metrics.and_then(|metrics| metrics.tokens_per_second))
+                .bind(metrics.and_then(|metrics| metrics.search_ms))
+                .bind(metrics.and_then(|metrics| metrics.context_ms))
+                .bind(metrics.and_then(|metrics| metrics.generation_ms))
                 .execute(&mut *transaction).await.map_err(database_error)?;
         }
     }
@@ -516,7 +541,7 @@ async fn load_pool(pool: &SqlitePool) -> Result<Vec<ChatConversation>, String> {
     let mut conversations = Vec::with_capacity(conversation_rows.len());
     for row in conversation_rows {
         let id: String = row.try_get("id").map_err(database_error)?;
-        let message_rows = sqlx::query("SELECT id, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second FROM messages WHERE conversation_id = ?1 ORDER BY position, rowid")
+        let message_rows = sqlx::query("SELECT id, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second, search_ms, context_ms, generation_ms FROM messages WHERE conversation_id = ?1 ORDER BY position, rowid")
             .bind(&id).fetch_all(&mut *transaction).await.map_err(database_error)?;
         let mut messages = Vec::with_capacity(message_rows.len());
         for message in message_rows {
@@ -534,11 +559,18 @@ async fn load_pool(pool: &SqlitePool) -> Result<Vec<ChatConversation>, String> {
             let tokens_per_second: Option<f64> = message
                 .try_get("tokens_per_second")
                 .map_err(database_error)?;
+            let search_ms: Option<f64> = message.try_get("search_ms").map_err(database_error)?;
+            let context_ms: Option<f64> = message.try_get("context_ms").map_err(database_error)?;
+            let generation_ms: Option<f64> =
+                message.try_get("generation_ms").map_err(database_error)?;
             let metrics = [
                 first_content_ms,
                 total_elapsed_ms,
                 ollama_total_ms,
                 tokens_per_second,
+                search_ms,
+                context_ms,
+                generation_ms,
             ]
             .iter()
             .any(Option::is_some)
@@ -547,6 +579,9 @@ async fn load_pool(pool: &SqlitePool) -> Result<Vec<ChatConversation>, String> {
                 total_elapsed_ms,
                 ollama_total_ms,
                 tokens_per_second,
+                search_ms,
+                context_ms,
+                generation_ms,
             });
             messages.push(ChatMessage {
                 id: message.try_get("id").map_err(database_error)?,
@@ -634,7 +669,7 @@ mod tests {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert_eq!(versions, vec![1, 2]);
+        assert_eq!(versions, vec![1, 2, 3]);
         let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
             .fetch_one(&pool)
             .await
@@ -731,7 +766,15 @@ mod tests {
                     created_at: Some(42),
                     request_id: Some("same-request".into()),
                     delivery: Some("sent".into()),
-                    metrics: None,
+                    metrics: Some(MessageMetrics {
+                        first_content_ms: Some(250.0),
+                        total_elapsed_ms: Some(900.0),
+                        ollama_total_ms: None,
+                        tokens_per_second: None,
+                        search_ms: Some(125.0),
+                        context_ms: Some(5.0),
+                        generation_ms: Some(770.0),
+                    }),
                 },
                 ChatMessage {
                     id: "answer-2".into(),

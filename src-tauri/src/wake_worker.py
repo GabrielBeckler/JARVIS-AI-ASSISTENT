@@ -1,4 +1,4 @@
-"""Local Vosk wake detector and bounded PipeWire capture for J."""
+"""Local wake-word detection and voice conversation capture for J."""
 
 import array
 from collections import deque
@@ -36,11 +36,43 @@ def remove_call(text):
     return CALL_PREFIX.sub("", text.strip(), count=1).strip()
 
 
-def emit(stage, detail=None, text=None):
+def emit(stage, detail=None, text=None, **metadata):
     print(
-        json.dumps({"stage": stage, "detail": detail, "text": text}, ensure_ascii=False),
+        json.dumps({"stage": stage, "detail": detail, "text": text, **metadata}, ensure_ascii=False),
         flush=True,
     )
+
+
+def setting(name, default, minimum, maximum):
+    try:
+        return min(maximum, max(minimum, int(os.environ.get(name, default))))
+    except ValueError:
+        return default
+
+
+class SpeechOnset:
+    def __init__(self):
+        self.floor = setting("AURION_VOICE_RMS", 180, 60, 4000)
+        duration = setting("AURION_VOICE_INTERRUPT_MS", 480, 240, 1200)
+        self.interrupt_frames = math.ceil(duration / FRAME_MS)
+        self.background = deque(maxlen=32)
+        self.window = deque(maxlen=self.interrupt_frames + 1)
+
+    def detect(self, frame, interrupt):
+        rms = level(frame)
+        self.background.append(rms)
+        levels = sorted(self.background)
+        noise = levels[len(levels) // 5] if len(levels) >= 12 else 45
+        threshold = max(self.floor * (1.5 if interrupt else 1), noise * 2.4)
+        self.window.append(rms if rms >= threshold else 0)
+        required = self.interrupt_frames if interrupt else 2
+        recent = list(self.window)[-(required + 1):]
+        voiced = [value for value in recent if value]
+        if len(voiced) < required:
+            return False
+        # Reject steady tones and constant energy during playback. Music and other
+        # voices can still have a speech-like envelope.
+        return not interrupt or max(voiced) >= min(voiced) * 1.5
 
 
 class Detector:
@@ -176,6 +208,13 @@ class Capture:
         self.report = report
         self.clock = clock
         self.job = None
+        self.mode = "wake"
+        self.policy = "keyword"
+        self.reset()
+
+    def configure(self, mode, policy):
+        self.mode = mode
+        self.policy = policy
         self.reset()
 
     def reset(self):
@@ -191,6 +230,13 @@ class Capture:
         self.peak = 0
         self.levels = deque(maxlen=40)
         self.call_end = None
+        self.onset = SpeechOnset()
+        self.last_voice = None
+
+    def listening_stage(self):
+        return {"wake": "waiting", "listen": "listening", "reply": "replying"}.get(
+            self.mode, "suspended"
+        )
 
     def threshold(self):
         background = sorted(self.levels)[len(self.levels) // 8] if len(self.levels) >= 12 else 45
@@ -222,6 +268,8 @@ class Capture:
         detail = (
             None if self.quiet >= END_SILENCE else "Fim da fala incerto. Transcrevendo o trecho capturado…"
         )
+        if self.mode != "wake" and self.quiet > 3:
+            clip = clip[:-(self.quiet - 3) * FRAME_BYTES]
         self.report("transcribing", detail)
         self.job = self.transcribe(clip)
 
@@ -231,30 +279,42 @@ class Capture:
         self.report("awaiting_request", "Estou ouvindo. Pode falar.")
 
     def frame(self, frame):
-        if self.job is not None:
+        if self.job is not None or self.mode in ("blocked", "hold"):
             return
         if self.clip is not None:
             self.clip.extend(frame)
-            self.quiet = 0 if self.voiced(frame) else self.quiet + 1
+            if self.voiced(frame):
+                self.last_voice = self.clock()
+                self.quiet = 0
+            else:
+                self.quiet += 1
             if self.quiet >= END_SILENCE or len(self.clip) >= MAX_CAPTURE * FRAME_BYTES:
                 self.finish()
             return
         self.ring.append(frame)
         voiced = self.voiced(frame)
         self.waiting_quiet = 0 if voiced else self.waiting_quiet + 1
-        if self.follow_until is None:
+        keyword = self.mode == "wake" or (self.mode == "reply" and self.policy == "keyword")
+        if self.follow_until is None and keyword:
             lag = self.detector.detect(frame, voiced)
             if lag is None:
                 return
             self.clip = bytearray(b"".join(self.ring))
             self.call_end = max(0, len(self.clip) - lag)
-        else:
+        elif self.follow_until is not None:
             if not voiced:
                 return
             # Include the frames just before speech crosses the energy threshold.
             self.clip = bytearray(b"".join(list(self.ring)[-4:]))
+        else:
+            interrupt = self.mode == "reply"
+            if not self.onset.detect(frame, interrupt):
+                return
+            pre_roll = self.onset.interrupt_frames + 4 if interrupt else 5
+            self.clip = bytearray(b"".join(list(self.ring)[-pre_roll:]))
+        self.last_voice = self.clock() - self.waiting_quiet * FRAME_MS / 1000
         self.quiet = min(self.waiting_quiet, END_SILENCE - 2)
-        self.report("capturing")
+        self.report("interrupting" if self.mode == "reply" and self.follow_until is None else "capturing")
 
     def tick(self):
         if self.job is not None:
@@ -262,21 +322,32 @@ class Capture:
             if text is None:
                 return
             follow = self.follow_until is not None
+            bare_speech = self.call_end is None
+            turn_ms = round((self.clock() - self.last_voice) * 1000) if self.last_voice is not None else None
             self.reset()
-            question = text if follow else remove_call(text)
+            question = text if follow or bare_speech else remove_call(text)
+            # Whisper may label non-speech without producing usable words.
+            if not any(character.isalnum() for character in question) or re.fullmatch(
+                r"[\s.,!?]*(?:\[[^\]]*\]|\([^)]*\))[\s.,!?]*", question
+            ):
+                question = ""
             if question:
-                self.report("waiting", text=question)
-            elif not follow:
+                if self.mode == "wake":
+                    self.report("waiting", text=question)
+                else:
+                    self.mode = "blocked"
+                    self.report("processing", text=question, speech_to_text_ms=turn_ms)
+            elif not follow and not bare_speech:
                 self.wait_for_request()
             else:
-                self.report("waiting", "Não reconheci o pedido. Chame por Jota para tentar novamente.")
+                self.report(self.listening_stage(), "Não reconheci a fala. Tente novamente.")
         elif (
             self.follow_until is not None
             and self.clip is None
             and self.clock() >= self.follow_until
         ):
             self.reset()
-            self.report("waiting")
+            self.report(self.listening_stage())
 
 
 class Listener:
@@ -291,15 +362,24 @@ class Listener:
         self.resume_at = None
         self.last_audio = None
         self.received_audio = False
+        self.route = 0
+        self.ignore_until = 0
+        self.capture.report = self.report
+
+    def report(self, stage, detail=None, text=None, **metadata):
+        emit(stage, detail, text, route=self.route, **metadata)
 
     def start_recording(self):
         try:
             self.diagnostics = tempfile.TemporaryFile()
+            command = [
+                "pw-record", "--raw", "--rate", str(RATE), "--channels", "1", "--format", "s16",
+                "--latency", "80ms", "--properties", "application.name=J node.name=jota-wake",
+            ]
+            if target := os.environ.get("AURION_VOICE_SOURCE"):
+                command.extend(["--target", target])
             self.recorder = subprocess.Popen(
-                [
-                    "pw-record", "--raw", "--rate", str(RATE), "--channels", "1", "--format", "s16",
-                    "--latency", "80ms", "--properties", "application.name=J node.name=jota-wake", "-",
-                ],
+                [*command, "-"],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=self.diagnostics,
@@ -307,12 +387,12 @@ class Listener:
             self.selector.register(self.recorder.stdout, selectors.EVENT_READ, "audio")
         except OSError as error:
             self.stop_recording()
-            emit("error", f"Não consegui iniciar o microfone pelo PipeWire: {error}")
+            self.report("error", f"Não consegui iniciar o microfone pelo PipeWire: {error}")
             self.resume_at = time.monotonic() + 4
             return
         self.last_audio = time.monotonic()
         self.resume_at = None
-        emit("connecting")
+        self.report("connecting")
 
     def stop_recording(self):
         if self.recorder is not None:
@@ -337,7 +417,7 @@ class Listener:
         )
         if detail:
             message += " PipeWire: " + detail
-        emit("error", message)
+        self.report("error", message)
         self.resume_at = time.monotonic() + 4
 
     def control(self):
@@ -350,12 +430,21 @@ class Listener:
             self.commands = remainder
             if command == b"quit":
                 return False
-            if command == b"hold":
+            route, mode, policy = command.decode().split()
+            previous = self.capture.mode
+            self.route = int(route)
+            self.capture.configure(mode, policy)
+            self.pcm.clear()
+            if mode == "hold":
                 self.resume_at = None
                 self.stop_recording()
-                emit("suspended")
-            if command == b"listen" and self.recorder is None:
-                self.resume_at = time.monotonic() + 0.45
+                self.report("suspended")
+            elif self.recorder is None:
+                self.resume_at = time.monotonic() + (0.45 if previous == "hold" else 0)
+            else:
+                # Drop buffered speaker tail before accepting free speech again.
+                self.ignore_until = time.monotonic() + (0.24 if previous == "reply" else 0)
+                self.report(self.capture.listening_stage() if self.received_audio else "connecting")
         return True
 
     def run(self):
@@ -380,9 +469,11 @@ class Listener:
                         self.microphone_lost()
                         continue
                     if not self.received_audio:
-                        emit("waiting")
+                        self.report(self.capture.listening_stage())
                         self.received_audio = True
                     self.last_audio = time.monotonic()
+                    if self.last_audio < self.ignore_until:
+                        continue
                     self.pcm.extend(audio)
                     while len(self.pcm) >= FRAME_BYTES:
                         frame = bytes(self.pcm[:FRAME_BYTES])
@@ -407,7 +498,12 @@ def main():
         return
     try:
         cli, model = sys.argv[2:4]
-        Listener(Capture(detector, lambda clip: Transcription(cli, model, clip))).run()
+        listener = Listener(Capture(detector, lambda clip: Transcription(cli, model, clip)))
+        try:
+            listener.run()
+        except Exception as error:
+            detail = str(error).rstrip(".")
+            listener.report("error", f"A escuta foi interrompida: {detail}. Pause e retome para tentar novamente.")
     except Exception as error:
         emit(
             "error", f"A escuta de Jota foi interrompida: {error}. Pause e retome para tentar novamente."

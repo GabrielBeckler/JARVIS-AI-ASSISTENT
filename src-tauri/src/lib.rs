@@ -1,4 +1,5 @@
 mod chat_store;
+mod essay;
 mod local_tools;
 mod ollama;
 mod system_metrics;
@@ -12,6 +13,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::Path,
     sync::{Mutex, OnceLock},
+    time::Instant,
 };
 use tauri::ipc::Channel;
 use tauri_plugin_dialog::DialogExt;
@@ -54,6 +56,8 @@ async fn local_tool_execute(
 #[serde(tag = "type", rename_all = "camelCase")]
 enum ChatStreamEvent {
     Generating,
+    PreparingResearch,
+    PreparingEssay,
     Content { content: String },
 }
 
@@ -62,6 +66,16 @@ struct ChatResponse {
     #[serde(flatten)]
     completion: ollama::ChatCompletion,
     sources: Vec<web_search::WebSource>,
+    notice: Option<String>,
+    timings: ChatTimings,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatTimings {
+    search_ms: Option<u128>,
+    context_ms: u128,
+    generation_ms: u128,
 }
 
 #[tauri::command]
@@ -72,7 +86,8 @@ async fn ollama_chat(
     mut messages: Vec<ollama::ChatMessage>,
     think: Option<bool>,
     keep_alive: Option<String>,
-    web_query: Option<String>,
+    research: Option<web_search::ResearchPlan>,
+    essay: Option<essay::EssayRequest>,
     on_event: Channel<ChatStreamEvent>,
 ) -> Result<ChatResponse, ollama::OllamaError> {
     let cancellation = CancellationToken::new();
@@ -88,35 +103,103 @@ async fn ollama_chat(
             .insert(request_id.clone(), cancellation.clone());
     }
     let result = async {
-        let sources = if let Some(query) = web_query {
-            let results = web_search::search(&query, &cancellation)
-                .await
-                .map_err(ollama::OllamaError::web_search)?;
-            let sources = web_search::add_search_context(&mut messages, results);
-            on_event
-                .send(ChatStreamEvent::Generating)
-                .map_err(|_| ollama::OllamaError::channel_closed())?;
-            sources
+        let mut notice = None;
+        let mut search_ms = None;
+        let evidence = if let Some(plan) = &research {
+            let started = Instant::now();
+            let outcome = web_search::research(plan, &cancellation).await;
+            search_ms = Some(started.elapsed().as_millis());
+            match outcome {
+                Ok(found) => {
+                    notice = found.notice;
+                    if essay.is_none() && found.results.is_empty() {
+                        return Err(ollama::OllamaError::web_search(notice.unwrap_or_else(|| "A pesquisa não conseguiu verificar as informações solicitadas.".into())));
+                    }
+                    found.results
+                }
+                Err(error) if essay.is_some() && !cancellation.is_cancelled() => {
+                    notice = Some(error);
+                    Vec::new()
+                }
+                Err(error) => return Err(ollama::OllamaError::web_search(error)),
+            }
         } else {
             Vec::new()
         };
-        let completion = ollama::chat(
-            &base_url,
-            &model,
-            &messages,
-            think,
-            keep_alive.as_deref(),
-            cancellation,
-            |content| {
-                on_event
-                    .send(ChatStreamEvent::Content { content })
-                    .map_err(|_| ollama::OllamaError::channel_closed())
-            },
-        )
-        .await?;
+        if research.as_ref().is_some_and(|plan| plan.detailed) && !evidence.is_empty() {
+            let method = "A base consultada foi composta pelos trechos retornados pelo buscador.";
+            notice = Some(match notice {
+                Some(previous) => format!("{method} {previous}"),
+                None => method.into(),
+            });
+        }
+        let context_started = Instant::now();
+        let verify_research = essay.is_none() && research.as_ref().is_some_and(|plan| plan.verified);
+        if let Some(plan) = research.as_ref().filter(|_| essay.is_none()) {
+            if verify_research {
+                web_search::add_findings_context(&mut messages, &evidence);
+            } else {
+                web_search::add_search_context(&mut messages, &evidence, plan.detailed);
+            }
+        }
+        let context_ms = context_started.elapsed().as_millis();
+        let generation_started = Instant::now();
+        let (completion, cited) = if let Some(request) = &essay {
+            on_event.send(ChatStreamEvent::PreparingEssay).map_err(|_| ollama::OllamaError::channel_closed())?;
+            let result = essay::compose(request, &messages, &evidence, |stage, max_tokens, schema| {
+                let cancellation = cancellation.clone();
+                let base_url = &base_url;
+                let model = &model;
+                let keep_alive = keep_alive.as_deref();
+                async move {
+                    ollama::chat_with_options(base_url, model, &stage, ollama::ChatOptions {
+                        think: Some(false), keep_alive, json: true, schema: schema.as_ref(), max_tokens: Some(max_tokens),
+                    }, cancellation, |_| Ok(())).await
+                }
+            }).await?;
+            if let Some(limitations) = result.notice {
+                notice = Some([notice.as_deref(), Some(&limitations)].into_iter().flatten().collect::<Vec<_>>().join(" "));
+            }
+            (result.completion, result.cited)
+        } else if verify_research {
+            on_event.send(ChatStreamEvent::PreparingResearch).map_err(|_| ollama::OllamaError::channel_closed())?;
+            let schema = web_search::findings_schema(evidence.len());
+            let mut completion = tokio::time::timeout(std::time::Duration::from_secs(55), ollama::chat_with_options(
+                &base_url, &model, &messages,
+                ollama::ChatOptions { think: Some(false), keep_alive: keep_alive.as_deref(), schema: Some(&schema), max_tokens: Some(720), ..Default::default() },
+                cancellation, |_| Ok(()),
+            )).await.map_err(|_| ollama::OllamaError::web_search("O modelo excedeu o tempo de preparação dos achados.".into()))??;
+            let (answer, cited, omitted) = web_search::verify_findings(&completion.content, &evidence).map_err(ollama::OllamaError::web_search)?;
+            completion.content = answer;
+            if omitted {
+                notice = Some([notice.as_deref(), Some("Os achados sem apoio em um trecho correspondente foram descartados.")].into_iter().flatten().collect::<Vec<_>>().join(" "));
+            }
+            (completion, cited)
+        } else {
+            on_event.send(ChatStreamEvent::Generating).map_err(|_| ollama::OllamaError::channel_closed())?;
+            let mut completion = ollama::chat(
+                &base_url, &model, &messages, think, keep_alive.as_deref(), cancellation,
+                |content| on_event.send(ChatStreamEvent::Content { content }).map_err(|_| ollama::OllamaError::channel_closed()),
+            ).await?;
+            let mut cited = HashSet::new();
+            if research.is_some() {
+                let (reviewed, found, invalid) = web_search::review_citations(&completion.content, evidence.len());
+                completion.content = reviewed;
+                cited = found;
+                if invalid || cited.is_empty() {
+                    let note = if cited.is_empty() {
+                        "A resposta não identificou trechos que confirmassem as afirmações externas."
+                    } else { "Algumas referências da resposta não puderam ser associadas aos resultados da busca." };
+                    notice = Some([notice.as_deref(), Some(note)].into_iter().flatten().collect::<Vec<_>>().join(" "));
+                }
+            }
+            (completion, cited)
+        };
         Ok(ChatResponse {
             completion,
-            sources,
+            sources: web_search::source_links(&evidence, &cited),
+            notice,
+            timings: ChatTimings { search_ms, context_ms, generation_ms: generation_started.elapsed().as_millis() },
         })
     }
     .await;
@@ -256,6 +339,8 @@ pub fn run() {
             voice::voice_control,
             #[cfg(target_os = "linux")]
             wake::wake_status,
+            #[cfg(target_os = "linux")]
+            wake::voice_session_configure,
             #[cfg(target_os = "linux")]
             wake::wake_configure,
             #[cfg(target_os = "linux")]

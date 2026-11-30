@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { WebSource } from "../features/web-search/webSearch.js";
+import type { EssayRequest } from "../features/chat/essayRequest.js";
+import type { ResearchPlan, WebSource } from "../features/web-search/webSearch.js";
 
 export type OllamaErrorKind =
   | "configuration"
@@ -11,7 +12,8 @@ export type OllamaErrorKind =
   | "empty_response"
   | "channel_closed"
   | "cancelled"
-  | "web_search";
+  | "web_search"
+  | "essay";
 export type OllamaError = { kind: OllamaErrorKind; message: string; status: number | null };
 export type OllamaModel = { name: string; model?: string | null };
 export type OllamaMessage = { role: "system" | "user" | "assistant"; content: string };
@@ -25,6 +27,8 @@ export type OllamaChatCompletion = {
   promptEvalCount: number | null;
   evalCount: number | null;
   sources?: WebSource[];
+  notice?: string | null;
+  timings?: { searchMs: number | null; contextMs: number; generationMs: number };
 };
 
 export type OllamaRequest = { completion: Promise<OllamaChatCompletion> };
@@ -46,6 +50,7 @@ export function normalizeOllamaError(error: unknown): OllamaError {
           "channel_closed",
           "cancelled",
           "web_search",
+          "essay",
         ].includes(value.kind)
           ? value.kind
           : "invalid_response",
@@ -81,15 +86,26 @@ export function streamOllamaChat(
   requestId: string,
   keepAlive: string,
   onContent: (content: string) => void,
-  webQuery?: string,
-  onGenerating?: () => void,
+  options: {
+    research?: ResearchPlan;
+    essay?: EssayRequest;
+    onPhase?: (phase?: string) => void;
+  } = {},
 ): OllamaRequest {
-  const onEvent = new Channel<{ type: "content"; content: string } | { type: "generating" }>(
-    (event) => {
-      if (event.type === "content") onContent(event.content);
-      else onGenerating?.();
-    },
-  );
+  const onEvent = new Channel<
+    | { type: "content"; content: string }
+    | { type: "generating" | "preparingEssay" | "preparingResearch" }
+  >((event) => {
+    if (event.type === "content") onContent(event.content);
+    else
+      options.onPhase?.(
+        event.type === "preparingEssay"
+          ? "Preparando redação"
+          : event.type === "preparingResearch"
+            ? "Conferindo evidências"
+            : undefined,
+      );
+  });
   return {
     completion: invoke<OllamaChatCompletion>("ollama_chat", {
       baseUrl,
@@ -99,7 +115,8 @@ export function streamOllamaChat(
       requestId,
       keepAlive,
       onEvent,
-      webQuery,
+      research: options.research,
+      essay: options.essay,
     }),
   };
 }

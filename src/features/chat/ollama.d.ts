@@ -6,6 +6,9 @@ export type ChatMetrics = {
   totalElapsedMs: number | null;
   ollamaTotalMs: number | null;
   tokensPerSecond: number | null;
+  searchMs?: number | null;
+  contextMs?: number | null;
+  generationMs?: number | null;
 };
 export type StoredMessage = OllamaMessage & {
   id?: string;

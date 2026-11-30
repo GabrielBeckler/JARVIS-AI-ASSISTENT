@@ -224,10 +224,17 @@ fn model_file(dir: &Path, name: &str) -> Result<PathBuf, String> {
 }
 
 pub(crate) fn whisper_setup(dir: &Path) -> Result<(OsString, PathBuf), String> {
-    let model_name = if dir.join("ggml-small.bin").is_file() {
-        "ggml-small.bin"
-    } else {
-        "ggml-base.bin"
+    let model_name = match std::env::var("AURION_WHISPER_MODEL").as_deref() {
+        Ok("base") => "ggml-base.bin",
+        Ok("small") => "ggml-small.bin",
+        Ok("auto") | Err(std::env::VarError::NotPresent) => {
+            if dir.join("ggml-small.bin").is_file() {
+                "ggml-small.bin"
+            } else {
+                "ggml-base.bin"
+            }
+        }
+        _ => return Err("AURION_WHISPER_MODEL deve ser auto, base ou small.".into()),
     };
     let model = model_file(dir, model_name)?;
     let whisper = local_tool(dir, "whisper/bin/whisper-cli", "whisper-cli");
@@ -271,6 +278,7 @@ fn capture(
     let pcm_file = File::create(&pcm_path)
         .map_err(|_| "Não foi possível abrir o arquivo temporário de gravação.")?;
     let mut recorder = Command::new(recorder);
+    add_pipewire_target(&mut recorder, "AURION_VOICE_SOURCE");
     recorder
         .args([
             "--raw",
@@ -389,6 +397,7 @@ fn speak(
         None,
     )?;
     let mut playback = Command::new(player);
+    add_pipewire_target(&mut playback, "AURION_VOICE_SINK");
     playback
         .arg(format!("--volume={:.2}", f32::from(volume) / 100.0))
         .args([
@@ -404,6 +413,12 @@ fn speak(
         "Não foi possível reproduzir o áudio. Confira a saída padrão do PipeWire.",
         None,
     )
+}
+
+fn add_pipewire_target(command: &mut Command, variable: &str) {
+    if let Some(target) = std::env::var_os(variable).filter(|value| !value.is_empty()) {
+        command.arg("--target").arg(target);
+    }
 }
 
 #[tauri::command]
@@ -437,12 +452,22 @@ pub async fn voice_speak(
     text: String,
     volume: u8,
     voice: Option<String>,
+    conversation_session: Option<String>,
     on_stage: Channel<String>,
 ) -> Result<(), String> {
     let dir = voice_dir(&app);
+    #[cfg(target_os = "linux")]
+    if conversation_session
+        .as_deref()
+        .is_some_and(|id| !crate::wake::is_voice_session(&app, id))
+    {
+        return Err(CANCELLED.into());
+    }
     let job = state.start(id)?;
     #[cfg(target_os = "linux")]
-    let hold = crate::wake::hold_audio(&app);
+    let hold = conversation_session
+        .is_none()
+        .then(|| crate::wake::hold_audio(&app));
     let result = tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "linux")]
         let _hold = hold;

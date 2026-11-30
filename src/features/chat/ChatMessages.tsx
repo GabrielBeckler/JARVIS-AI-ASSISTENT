@@ -177,6 +177,15 @@ export function ChatMessages({
                   {message.metrics.tokensPerSecond == null
                     ? "N/D"
                     : `${message.metrics.tokensPerSecond.toFixed(1)} tok/s`}
+                  {message.metrics.searchMs != null && (
+                    <> · Pesquisa: {durationLabel(message.metrics.searchMs)}</>
+                  )}
+                  {message.metrics.contextMs != null && (
+                    <> · Contexto: {durationLabel(message.metrics.contextMs)}</>
+                  )}
+                  {message.metrics.generationMs != null && (
+                    <> · Geração: {durationLabel(message.metrics.generationMs)}</>
+                  )}
                 </div>
               )}
               {message.role === "user" && message.delivery === "failed" && (

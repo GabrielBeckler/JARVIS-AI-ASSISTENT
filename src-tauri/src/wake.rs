@@ -29,9 +29,13 @@ enum Stage {
     Paused,
     Connecting,
     Waiting,
+    Listening,
     Capturing,
     AwaitingRequest,
     Transcribing,
+    Processing,
+    Replying,
+    Interrupting,
     Suspended,
     Error,
 }
@@ -41,12 +45,50 @@ struct WorkerEvent {
     stage: Stage,
     detail: Option<String>,
     text: Option<String>,
+    route: Option<u64>,
+    speech_to_text_ms: Option<u64>,
 }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Transcript {
     id: u64,
     text: String,
+    session_id: Option<String>,
+    speech_to_text_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Phase {
+    Listen,
+    Reply,
+    Pause,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum InterruptPolicy {
+    Keyword,
+    Speech,
+    Button,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceSession {
+    id: String,
+    phase: Phase,
+    policy: InterruptPolicy,
+    turn: Option<String>,
+    attempt: u64,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Route {
+    mode: &'static str,
+    policy: &'static str,
+    session: Option<VoiceSession>,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -60,6 +102,9 @@ pub struct Snapshot {
     stage: Stage,
     detail: Option<String>,
     transcripts: Vec<Transcript>,
+    voice_session: Option<VoiceSession>,
+    interrupt_id: Option<u64>,
+    closed_voice_session: Option<String>,
 }
 
 #[derive(Default)]
@@ -68,6 +113,9 @@ struct Session {
     generation: u64,
     holds: usize,
     control: Option<ChildStdin>,
+    route: Option<Route>,
+    route_revision: u64,
+    client_revision: u64,
     shutting_down: bool,
 }
 
@@ -180,6 +228,7 @@ impl Session {
 
     fn stop(&mut self) {
         self.generation += 1;
+        self.route = None;
         if let Some(mut input) = self.control.take() {
             let _ = input.write_all(b"quit\n");
         }
@@ -201,16 +250,46 @@ impl Session {
         if self.shutting_down {
             return;
         }
-        if !self.snapshot.enabled {
+        let session = self.snapshot.voice_session.clone();
+        let (mode, policy) = match session.as_ref() {
+            _ if self.holds > 0 => ("hold", "keyword"),
+            Some(voice) => match (voice.phase, voice.policy) {
+                (Phase::Pause, _) | (Phase::Reply, InterruptPolicy::Button) => ("hold", "keyword"),
+                (Phase::Listen, _) => ("listen", "keyword"),
+                (Phase::Reply, InterruptPolicy::Keyword) => ("reply", "keyword"),
+                (Phase::Reply, InterruptPolicy::Speech) => ("reply", "speech"),
+            },
+            None => ("wake", "keyword"),
+        };
+        if !self.snapshot.enabled && session.is_none() {
             self.stop();
             self.set_stage(Stage::Paused, None);
-        } else if self.holds > 0 {
-            self.set_stage(Stage::Suspended, None);
-            self.send(b"hold\n");
-        } else if self.control.is_none() {
-            self.set_stage(Stage::Connecting, None);
-            if let Err(error) = self.start(app) {
-                self.set_stage(Stage::Error, Some(error));
+        } else {
+            let route = Route {
+                mode,
+                policy,
+                session,
+            };
+            if self.control.is_none() && mode != "hold" {
+                if let Err(error) = self.start(app) {
+                    self.set_stage(Stage::Error, Some(error));
+                    self.publish(app);
+                    return;
+                }
+            }
+            if self.route.as_ref() != Some(&route) {
+                self.route_revision += 1;
+                self.route = Some(route);
+                self.set_stage(
+                    if mode == "hold" {
+                        Stage::Suspended
+                    } else {
+                        Stage::Connecting
+                    },
+                    None,
+                );
+                let command = format!("{} {mode} {policy}\n", self.route_revision);
+                self.send(command.as_bytes());
             }
         }
         self.publish(app);
@@ -237,9 +316,9 @@ impl Session {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|error| format!("Não consegui iniciar o detector local: {error}"))?;
-        let mut input = child.stdin.take().expect("worker stdin is piped");
+        let input = child.stdin.take().expect("worker stdin is piped");
         let output = child.stdout.take().expect("worker stdout is piped");
-        let start_result = input.write_all(b"listen\n");
+        self.route = None;
         self.generation += 1;
         let generation = self.generation;
         let app = app.clone();
@@ -254,6 +333,7 @@ impl Session {
             let mut session = state.0.lock().unwrap();
             if session.generation == generation {
                 session.control = None;
+                session.route = None;
                 if session.snapshot.stage != Stage::Error {
                     session.set_stage(
                         Stage::Error,
@@ -263,7 +343,6 @@ impl Session {
                 session.publish(&app);
             }
         });
-        start_result.map_err(|error| format!("Não consegui comunicar com o detector: {error}"))?;
         self.control = Some(input);
         Ok(())
     }
@@ -272,21 +351,36 @@ impl Session {
 fn receive(app: &AppHandle, generation: u64, event: WorkerEvent) {
     let state = app.state::<WakeState>();
     let mut session = state.0.lock().unwrap();
-    if session.generation != generation || session.holds != 0 || !session.snapshot.enabled {
+    if session.generation != generation
+        || event
+            .route
+            .is_some_and(|route| route != session.route_revision)
+    {
         return;
     }
-    // A hold acknowledgment can arrive just after the last playback releases the mic.
-    if event.stage == Stage::Suspended {
-        return;
+    let session_id = session
+        .snapshot
+        .voice_session
+        .as_ref()
+        .map(|voice| voice.id.clone());
+    let show = session_id.is_none()
+        && event.stage == Stage::Capturing
+        && session.snapshot.stage != Stage::AwaitingRequest;
+    if event.stage == Stage::Interrupting {
+        session.snapshot.interrupt_id = Some(session.snapshot.revision + 1);
     }
-    let show = event.stage == Stage::Capturing && session.snapshot.stage != Stage::AwaitingRequest;
     session.set_stage(event.stage, event.detail);
     if let Some(text) = event.text.filter(|text| !text.trim().is_empty()) {
         let id = session.snapshot.revision + 1;
         if session.snapshot.transcripts.len() == 32 {
             session.snapshot.transcripts.remove(0);
         }
-        session.snapshot.transcripts.push(Transcript { id, text });
+        session.snapshot.transcripts.push(Transcript {
+            id,
+            text,
+            session_id,
+            speech_to_text_ms: event.speech_to_text_ms,
+        });
     }
     session.publish(app);
     drop(session);
@@ -312,10 +406,20 @@ pub fn hold_audio(app: &AppHandle) -> AudioHold {
     let state = app.state::<WakeState>();
     let mut session = state.0.lock().unwrap();
     session.holds += 1;
-    if session.holds == 1 && session.snapshot.enabled {
+    if session.holds == 1 {
         session.reconcile(app);
     }
     AudioHold(app.clone())
+}
+
+pub fn is_voice_session(app: &AppHandle, id: &str) -> bool {
+    let state = app.state::<WakeState>();
+    let session = state.0.lock().unwrap();
+    session
+        .snapshot
+        .voice_session
+        .as_ref()
+        .is_some_and(|voice| voice.id == id)
 }
 
 impl Drop for AudioHold {
@@ -324,21 +428,19 @@ impl Drop for AudioHold {
         let state = app.state::<WakeState>();
         let mut session = state.0.lock().unwrap();
         session.holds -= 1;
-        if session.holds != 0 || !session.snapshot.enabled || session.shutting_down {
-            return;
+        if session.holds == 0 {
+            session.reconcile(app);
         }
-        if session.control.is_some() {
-            session.set_stage(Stage::Connecting, None);
-            // The worker discards audio during playback and waits for speaker echo to decay.
-            session.send(b"listen\n");
-        }
-        session.reconcile(app);
     }
 }
 
 pub fn close_to_tray(app: &AppHandle) -> bool {
     let state = app.state::<WakeState>();
-    let session = state.0.lock().unwrap();
+    let mut session = state.0.lock().unwrap();
+    if let Some(voice) = session.snapshot.voice_session.take() {
+        session.snapshot.closed_voice_session = Some(voice.id);
+        session.reconcile(app);
+    }
     session.snapshot.close_to_tray && session.snapshot.tray_available && !session.shutting_down
 }
 
@@ -418,6 +520,42 @@ pub fn setup(app: &AppHandle) {
 pub fn wake_status(app: AppHandle) -> Snapshot {
     let state = app.state::<WakeState>();
     state.0.lock().unwrap().snapshot.clone()
+}
+
+#[tauri::command]
+pub fn voice_session_configure(
+    app: AppHandle,
+    voice_session: Option<VoiceSession>,
+    revision: u64,
+) -> Snapshot {
+    let state = app.state::<WakeState>();
+    let mut session = state.0.lock().unwrap();
+    if revision > session.client_revision {
+        session.client_revision = revision;
+        let id = voice_session.as_ref().map(|voice| &voice.id);
+        if id.is_none() || id != session.snapshot.closed_voice_session.as_ref() {
+            if id
+                != session
+                    .snapshot
+                    .voice_session
+                    .as_ref()
+                    .map(|voice| &voice.id)
+            {
+                session.snapshot.interrupt_id = None;
+            }
+            if let Some(voice) = &voice_session {
+                if voice.phase == Phase::Pause {
+                    session
+                        .snapshot
+                        .transcripts
+                        .retain(|transcript| transcript.session_id.as_ref() != Some(&voice.id));
+                }
+            }
+            session.snapshot.voice_session = voice_session;
+            session.reconcile(&app);
+        }
+    }
+    session.snapshot.clone()
 }
 
 fn update_settings(

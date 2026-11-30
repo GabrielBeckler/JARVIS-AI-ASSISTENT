@@ -6,11 +6,29 @@ type WakeStage =
   | "paused"
   | "connecting"
   | "waiting"
+  | "listening"
   | "capturing"
   | "awaiting_request"
   | "transcribing"
+  | "processing"
+  | "replying"
+  | "interrupting"
   | "suspended"
   | "error";
+export type InterruptPolicy = "keyword" | "speech" | "button";
+export type VoiceSessionRoute = {
+  id: string;
+  phase: "listen" | "reply" | "pause";
+  policy: InterruptPolicy;
+  turn: string | null;
+  attempt: number;
+};
+export type VoiceTranscript = {
+  id: number;
+  text: string;
+  sessionId: string | null;
+  speechToTextMs: number | null;
+};
 type WakeSnapshot = {
   revision: number;
   enabled: boolean;
@@ -19,16 +37,23 @@ type WakeSnapshot = {
   trayAvailable: boolean;
   stage: WakeStage;
   detail: string | null;
-  transcripts: { id: number; text: string }[];
+  transcripts: VoiceTranscript[];
+  voiceSession: VoiceSessionRoute | null;
+  interruptId: number | null;
+  closedVoiceSession: string | null;
 };
 
 const labels: Record<WakeStage, string> = {
   paused: "Escuta por Jota pausada",
   connecting: "Preparando a escuta por Jota…",
   waiting: "Aguardando “Jota”",
+  listening: "Ouvindo",
   capturing: "Ouvindo seu pedido…",
   awaiting_request: "Estou ouvindo. Pode falar.",
   transcribing: "Transcrevendo em português…",
+  processing: "Pensando",
+  replying: "Resposta em andamento",
+  interrupting: "Ouvindo a interrupção…",
   suspended: "Escuta por Jota suspensa durante o uso da voz",
   error: "Falha na escuta por Jota.",
 };
@@ -44,6 +69,8 @@ function messageOf(error: unknown) {
 export function acknowledgeWakeTranscript(id: number) {
   return invoke<void>("wake_acknowledge", { id });
 }
+
+let nextVoiceRevision = Date.now() * 1000;
 
 export function useWakeWord() {
   const [snapshot, setSnapshot] = useState<WakeSnapshot>();
@@ -92,6 +119,15 @@ export function useWakeWord() {
     label: snapshot ? snapshot.detail || labels[snapshot.stage] : "",
     configure: (patch: { enabled?: boolean; closeToTray?: boolean }) =>
       update("wake_configure", patch),
+    async routeVoiceSession(voiceSession: VoiceSessionRoute | null) {
+      nextVoiceRevision = Math.max(nextVoiceRevision + 1, Date.now() * 1000);
+      accept(
+        await invoke<WakeSnapshot>("voice_session_configure", {
+          voiceSession,
+          revision: nextVoiceRevision,
+        }),
+      );
+    },
     autostart: (enabled: boolean) => update("wake_autostart", { enabled }),
   };
 }

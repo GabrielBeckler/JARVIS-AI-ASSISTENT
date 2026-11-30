@@ -876,6 +876,27 @@ button {
   min-width: 0;
   gap: 8px;
 }
+.audio-controls {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.audio-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+}
+.audio-controls .voice-feedback {
+  margin: 0;
+}
+.audio-controls .voice-feedback:empty {
+  display: none;
+}
 .voice-button {
   display: inline-grid;
   width: 34px;
@@ -946,7 +967,8 @@ button {
   color: var(--muted);
   font-size: 12px;
 }
-.wake-bar button {
+.audio-controls button:not(.voice-button) {
+  justify-self: start;
   padding: 3px 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -954,11 +976,16 @@ button {
   color: var(--text);
   cursor: pointer;
 }
+.audio-controls button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
 .wake-bar button[aria-pressed="true"] {
   color: var(--accent);
   border-color: var(--accent);
 }
-.wake-bar button:focus-visible {
+.audio-controls button:focus-visible,
+.audio-controls select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

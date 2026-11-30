@@ -21,6 +21,7 @@ pub enum OllamaErrorKind {
     Cancelled,
     ChannelClosed,
     WebSearch,
+    Essay,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -54,6 +55,10 @@ impl OllamaError {
 
     pub fn web_search(message: String) -> Self {
         Self::new(OllamaErrorKind::WebSearch, message)
+    }
+
+    pub fn essay(message: impl Into<String>) -> Self {
+        Self::new(OllamaErrorKind::Essay, message)
     }
 
     pub fn channel_closed() -> Self {
@@ -108,6 +113,33 @@ struct ChatRequest<'a> {
     keep_alive: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     think: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    format: Option<ResponseFormat<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    options: Option<ModelOptions>,
+}
+
+#[derive(Serialize)]
+struct ModelOptions {
+    num_predict: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f64>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ResponseFormat<'a> {
+    Json(&'static str),
+    Schema(&'a serde_json::Value),
+}
+
+#[derive(Default)]
+pub struct ChatOptions<'a> {
+    pub think: Option<bool>,
+    pub keep_alive: Option<&'a str>,
+    pub json: bool,
+    pub schema: Option<&'a serde_json::Value>,
+    pub max_tokens: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -246,6 +278,32 @@ pub async fn chat<F>(
     think: Option<bool>,
     keep_alive: Option<&str>,
     cancellation: CancellationToken,
+    on_content: F,
+) -> Result<ChatCompletion, OllamaError>
+where
+    F: FnMut(String) -> Result<(), OllamaError> + Send,
+{
+    chat_with_options(
+        base,
+        model,
+        messages,
+        ChatOptions {
+            think,
+            keep_alive,
+            ..Default::default()
+        },
+        cancellation,
+        on_content,
+    )
+    .await
+}
+
+pub async fn chat_with_options<F>(
+    base: &str,
+    model: &str,
+    messages: &[ChatMessage],
+    options: ChatOptions<'_>,
+    cancellation: CancellationToken,
     mut on_content: F,
 ) -> Result<ChatCompletion, OllamaError>
 where
@@ -256,8 +314,16 @@ where
         model,
         messages,
         stream: true,
-        keep_alive,
-        think,
+        keep_alive: options.keep_alive,
+        think: options.think,
+        format: options
+            .schema
+            .map(ResponseFormat::Schema)
+            .or_else(|| options.json.then_some(ResponseFormat::Json("json"))),
+        options: options.max_tokens.map(|num_predict| ModelOptions {
+            num_predict,
+            temperature: (options.json || options.schema.is_some()).then_some(0.0),
+        }),
     });
     let response = tokio::select! {
         biased;

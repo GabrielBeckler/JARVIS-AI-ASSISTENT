@@ -11,6 +11,8 @@ type Operation = {
 type Reading = {
   conversationId: string;
   requestId: string | null;
+  conversationSession?: string;
+  onPlaying?: () => void;
   chunks: SpeechChunks;
   queue: string[];
   complete: boolean;
@@ -104,6 +106,7 @@ export function useLocalVoice(
 
   async function invokeVoice<T>(
     invokeCommand: (id: number, onStage: Channel<NativeStage>) => Promise<T>,
+    onPlaying?: () => void,
   ): Promise<{ value: T } | null> {
     const operation: Operation = { cancelled: false };
     current.current = operation;
@@ -111,7 +114,10 @@ export function useLocalVoice(
       operation.id = await invoke<number>("voice_reserve");
       if (operation.cancelled) return null;
       const onStage = new Channel<NativeStage>((stage) => {
-        if (!operation.cancelled && mounted.current) setState({ stage });
+        if (!operation.cancelled && mounted.current) {
+          if (stage === "playing") onPlaying?.();
+          setState({ stage });
+        }
       });
       const value = await invokeCommand(operation.id, onStage);
       return operation.cancelled ? null : { value };
@@ -135,14 +141,17 @@ export function useLocalVoice(
       while (reading.current === session && session.queue.length > 0) {
         const text = session.queue.shift()!;
         if (mounted.current) setState({ stage: "synthesizing" });
-        await invokeVoice((id, onStage) =>
-          invoke<void>("voice_speak", {
-            id,
-            onStage,
-            text,
-            volume: volumeRef.current,
-            voice: voiceNameRef.current,
-          }),
+        await invokeVoice(
+          (id, onStage) =>
+            invoke<void>("voice_speak", {
+              id,
+              onStage,
+              text,
+              volume: volumeRef.current,
+              voice: voiceNameRef.current,
+              conversationSession: session.conversationSession,
+            }),
+          session.onPlaying,
         );
       }
       if (reading.current === session && session.complete) reading.current = null;
@@ -164,12 +173,19 @@ export function useLocalVoice(
     else reportReadingState();
   }
 
-  function startReply(id: string, requestId: string) {
+  function startReply(
+    id: string,
+    requestId: string,
+    conversationSession?: string,
+    onPlaying?: () => void,
+  ) {
     if (selected.current !== id) return;
     const previous = reading.current;
     const session: Reading = {
       conversationId: id,
       requestId,
+      conversationSession,
+      onPlaying,
       chunks: new SpeechChunks(),
       queue: [],
       complete: false,

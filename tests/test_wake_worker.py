@@ -1,10 +1,12 @@
 import importlib.util
+import math
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from array import array
 from unittest.mock import patch
 
 
@@ -15,6 +17,13 @@ wake = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(wake)
 SILENCE = bytes(wake.FRAME_BYTES)
 SPEECH = b"\xfa\x01" * (wake.FRAME_BYTES // 2)
+
+
+def tone(amplitude, frequency=440):
+    return array("h", (
+        int(amplitude * math.sin(2 * math.pi * frequency * sample / wake.RATE))
+        for sample in range(wake.FRAME_BYTES // 2)
+    )).tobytes()
 
 
 class FakeDetector:
@@ -51,7 +60,7 @@ class CaptureTests(unittest.TestCase):
 
         self.capture = wake.Capture(
             self.detector, transcribe,
-            lambda stage, detail=None, text=None: self.events.append((stage, detail, text)),
+            lambda stage, detail=None, text=None, **_: self.events.append((stage, detail, text)),
             lambda: self.now,
         )
 
@@ -115,8 +124,71 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(wake.remove_call("Mostre o arquivo Jota.txt"), "Mostre o arquivo Jota.txt")
         self.assertEqual(wake.remove_call("Jovem"), "Jovem")
 
+    def test_continuous_turn_requires_no_name_and_waits_for_the_next_route(self):
+        self.capture.configure("listen", "keyword")
+        self.text = "Como está a memória RAM?"
+        self.capture.frame(SILENCE)
+        self.capture.frame(tone(1200))
+        self.capture.frame(tone(800))
+        self.finish()
+        self.assertEqual(self.events[-1], ("processing", None, self.text))
+        self.assertTrue(self.clips[0].startswith(SILENCE + tone(1200)))
+        self.assertTrue(self.clips[0].endswith(SILENCE * 3))
+        self.assertLess(len(self.clips[0]), wake.END_SILENCE * wake.FRAME_BYTES)
+        self.capture.frame(SPEECH)
+        self.capture.frame(SPEECH)
+        self.finish()
+        self.assertEqual(len(self.clips), 1)
+        self.capture.configure("listen", "keyword")
+        self.capture.frame(SPEECH)
+        self.capture.frame(SPEECH)
+        self.finish()
+        self.assertEqual(len(self.clips), 2)
+
+    def test_speech_barge_rejects_steady_sound_and_keeps_onset(self):
+        self.capture.configure("reply", "speech")
+        for _ in range(36):
+            self.capture.frame(tone(1100))
+        self.assertEqual(self.events, [])
+        for _ in range(36):
+            self.capture.frame(SILENCE)
+        phrase = [tone(i) for i in (800, 1500, 850, 1250, 1400, 750, 1600)]
+        for frame in phrase:
+            self.capture.frame(frame)
+        self.assertEqual(self.events, [("interrupting", None, None)])
+        self.assertFalse(self.clips)
+        self.text = "Mude de assunto."
+        self.finish()
+        self.assertIn(b"".join(phrase), self.clips[0])
+        self.assertEqual(self.events[-1], ("processing", None, self.text))
+
+    def test_keyword_interrupt_followup_and_button_hold(self):
+        self.capture.configure("reply", "keyword")
+        for index in range(10):
+            self.capture.frame(tone(1100 + index * 100))
+        self.assertEqual(self.events, [])
+        self.detector.lag = 0
+        self.capture.frame(SPEECH)
+        self.assertEqual(self.events[-1][0], "interrupting")
+        self.finish()
+        self.assertEqual(self.events[-1][0], "awaiting_request")
+        self.text = "Vamos falar de outra coisa."
+        self.capture.frame(SPEECH)
+        self.finish()
+        self.assertEqual(self.events[-1], ("processing", None, self.text))
+        self.capture.configure("hold", "keyword")
+        self.detector.lag = 0
+        self.capture.frame(SPEECH)
+        self.assertIsNone(self.capture.clip)
+
 
 class RecorderTests(unittest.TestCase):
+    def test_missing_whisper_executable_cleans_up_the_clip(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(wake.tempfile, "tempdir", folder):
+            with self.assertRaises(FileNotFoundError):
+                wake.Transcription(Path(folder) / "missing-whisper", "model.bin", SPEECH)
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
     def test_microphone_disconnect_clears_captured_audio_and_reports_the_error(self):
         with tempfile.TemporaryFile() as control, patch.object(wake.sys, "stdin", control), patch.object(
             wake.selectors, "DefaultSelector", wake.selectors.SelectSelector

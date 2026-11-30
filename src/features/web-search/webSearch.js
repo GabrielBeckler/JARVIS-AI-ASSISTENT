@@ -1,9 +1,10 @@
 import { LOCAL_TOOL_MODEL, localRequestFor } from "../files/localTools.js";
 import { isClockQuestion, systemQuestionFor } from "../system/systemContext.js";
+import { topicFromInstruction, usesOnlyProvidedText } from "../chat/essayRequest.js";
 
 const assistantName = /^(?:(?:ei|hey|oi)[,\s]+)?(?:aurion|jota|j)[,\s:]+/i;
 const webCommand =
-  /^(?:pesquise|busque|procure|consulte)(?:\s+|$)(?:(?:na\s+(?:internet|web)|online)(?:[,\s:]+|$))?(?:sobre(?:\s+|$))?(?=\S|$)/i;
+  /^(?:pesquise|busque|procure|consulte|fa[çc]a\s+(?:(?:uma|a)\s+)?pesquisa)(?:\s+|$)(?:(?:na\s+(?:internet|web)|online)(?:[,\s:]+|$))?(?:sobre(?:\s+|$))?(?=\S|$)/i;
 const explicitWeb = /\b(?:na internet|na web|online|fontes oficiais|com fontes|com referencias)\b/i;
 const offlineOnly =
   /\b(?:sem\s+(?:(?:usar|consultar|buscar|pesquisar)\s+(?:(?:na|a)\s+)?)?(?:internet|web)|nao\s+(?:pesquise|busque|consulte)\b)/i;
@@ -23,6 +24,14 @@ const basicDefinition =
   /\bo que (?:e|sao)\s+(?:(?:o|a|os|as|um|uma)\s+)?(?:memoria ram|memoria|ram|vram|cpu|gpu|processador)\b/i;
 const followUp =
   /^(?:e\s+(?!o que e\b)|(?:isso|ele|ela)\s+|ja\s+(?:saiu|lancou)\b|tem\s+(?:para|pra)\b)/i;
+const researchFollowUp =
+  /^(?:agora[, ]+)?(?:continue|aprofunde|detalhe|amplie|retome|pode (?:aprofundar|continuar|detalhar|retomar))\b|\b(?:sobre (?:isso|o mesmo assunto)|(?:nessa|na) pesquisa anterior|dessa pesquisa|mais fontes)\b/i;
+const conversationReference =
+  /\b(?:(?:acabei|voce acabou) de (?:dizer|mencionar|perguntar|responder)|(?:disse|mencionei|mencionou|perguntei|perguntou|respondi|respondeu) (?:antes|acima|ha pouco|agora ha pouco)|(?:nesta|nessa) conversa)\b/i;
+const aiTopic = /\b(?:ias?|inteligencia artificial|chatgpt|modelos generativos)\b/i;
+const educationTopic =
+  /\b(?:estudos?|estudantes|aprendi[sz]\w*|educa\w*|ensino|escola\w*|alunos?|pensamento critico)\b/i;
+const youthTopic = /\b(?:jovens?|adolescen\w*|juventude|criancas?|ensino medio)\b/i;
 const credential =
   /\b(?:ollama_api_key|api[_ -]?key|senha|token de acesso|chave api|cpf)\b\s*(?:=|:|e\s)/i;
 const privateReference =
@@ -38,7 +47,10 @@ function normalize(text) {
 }
 
 function cleanQuestion(text) {
-  return text.trim().replace(assistantName, "");
+  return text
+    .trim()
+    .replace(assistantName, "")
+    .replace(/^por favor[,\s]+/i, "");
 }
 
 function explicitQuery(text) {
@@ -52,21 +64,27 @@ function explicitQuery(text) {
  */
 function previousWebTopic(messages) {
   const completed = messages.filter(
-    (item) => item.delivery !== "failed" && item.delivery !== "pending",
+    (item) => item.delivery !== "pending" && (item.delivery !== "failed" || item.role === "user"),
   );
-  for (let index = completed.length - 1; index > 0; index -= 2) {
-    const answer = completed[index];
-    const question = completed[index - 1];
+  for (let index = completed.length - 1; index >= 0;) {
+    const answer = completed[index].role === "assistant" ? completed[index--] : undefined;
+    const question = completed[index--];
     if (
-      answer.role !== "assistant" ||
-      answer.model === LOCAL_TOOL_MODEL ||
+      question?.role !== "user" ||
       question.model === LOCAL_TOOL_MODEL ||
-      !webSourcesMarkdown(answer.content) ||
-      question.role !== "user"
+      answer?.model === LOCAL_TOOL_MODEL
     )
       break;
     const text = cleanQuestion(question.content);
-    if (!followUp.test(normalize(text))) return searchQueryFor(text);
+    const plain = normalize(text);
+    if (followUp.test(plain) || researchFollowUp.test(plain)) continue;
+    if (
+      explicitQuery(text) ||
+      webSourcesMarkdown(answer?.content ?? "").includes("### Fontes da web")
+    ) {
+      return searchQueryFor(text);
+    }
+    break;
   }
   return undefined;
 }
@@ -83,6 +101,7 @@ export function searchQueryFor(message, { systemQuestion, history = [] } = {}) {
     text.length > 500 ||
     credential.test(query) ||
     offlineOnly.test(query) ||
+    usesOnlyProvidedText(text) ||
     localRequestFor(text)
   )
     return undefined;
@@ -104,6 +123,7 @@ export function searchQueryFor(message, { systemQuestion, history = [] } = {}) {
       .find(Boolean);
   }
   if (privateReference.test(query) || /[\r\n]/.test(text)) return undefined;
+  if (conversationReference.test(query) && !explicitWeb.test(query)) return undefined;
   if (
     /^qual (?:e )?a (?:(?:ultima|atual) versao|versao (?:mais recente|atual|estavel mais recente)) (?:do |de )?fedora(?: linux)?[?!. ]*$/i.test(
       query,
@@ -132,20 +152,131 @@ export function searchQueryFor(message, { systemQuestion, history = [] } = {}) {
   if (explicitWeb.test(query)) return text;
   if (researchTopic.test(query)) return text;
   if (basicDefinition.test(query)) return undefined;
-  if (factualQuestion.test(query)) return text;
+  if (
+    factualQuestion.test(query) ||
+    /\bcomo\b.{1,120}\b(?:influencia[rm]?|afeta[rm]?|impacta[rm]?)\b/i.test(query)
+  )
+    return text;
   return undefined;
 }
 
-/** @param {string} answer @param {{title: string, url: string}[]} [sources] */
-export function appendWebSources(answer, sources = []) {
+function compactTopic(text) {
+  return text
+    .trim()
+    .replace(/^(?:como|de que forma|de que maneira)\s+(?:os?\s+|as?\s+)?/i, "")
+    .replace(/(?:[, ]+(?:por favor|com fontes(?: oficiais)?|com refer[eê]ncias)[.!? ]*)$/i, "")
+    .replace(/[.!?]+$/, "")
+    .trim()
+    .slice(0, 240);
+}
+
+/** @param {string} content @param {readonly {role: string, content: string, delivery?: string, model?: string}[]} history @param {import('../chat/essayRequest.js').EssayRequest | null} essay */
+export function planWebResearch(content, history, essay) {
+  const text = cleanQuestion(content);
+  const plain = normalize(text);
+  if (
+    !plain ||
+    offlineOnly.test(plain) ||
+    usesOnlyProvidedText(text) ||
+    credential.test(plain) ||
+    localRequestFor(text)
+  )
+    return undefined;
+  const follow = researchFollowUp.test(plain);
+  const previous = essay || follow ? previousWebTopic(history) : undefined;
+  const direct = searchQueryFor(text, { history });
+  const sourcedDocument =
+    !direct && localWork.test(plain) && explicitWeb.test(plain)
+      ? topicFromInstruction(text)
+      : undefined;
+  const topic = essay
+    ? essay.topic || previous || direct
+    : follow && previous
+      ? previous
+      : direct || sourcedDocument;
+  if (!topic || privateReference.test(normalize(topic)) || /[\r\n]/.test(topic)) return undefined;
+  const subject = compactTopic(topic);
+  if (!subject) return undefined;
+  const previousTopic = normalize(previous ?? "");
+  const subjectText = normalize(subject);
+  const focus =
+    !essay && follow && previous
+      ? compactTopic(
+          text.replace(
+            /^(?:agora[, ]+)?(?:continue|aprofunde|detalhe|amplie|retome|pode (?:aprofundar|continuar|detalhar|retomar))\s*(?:a pesquisa|essa pesquisa|sobre|os efeitos)?\s*/i,
+            "",
+          ),
+        ).slice(0, 75)
+      : "";
+  if (focus && (privateReference.test(plain) || /[\r\n]/.test(text))) return undefined;
+  const suffix =
+    focus && !/^(?:isso|o mesmo assunto|sobre isso|o tema)$/i.test(focus) ? ` ${focus}` : "";
+  const youth = youthTopic.test(subjectText);
+  const customFormat = Boolean(
+    essay ||
+    localWork.test(plain) ||
+    /\b(?:formato|em (?:tabela|topicos|lista|uma frase)|relatorio|resumo em)\b/i.test(plain),
+  );
+  const education =
+    aiTopic.test(subjectText) &&
+    (educationTopic.test(subjectText) ||
+      (youth && aiTopic.test(previousTopic) && educationTopic.test(previousTopic)));
+  if (education) {
+    return {
+      topic: subject,
+      query:
+        (youth
+          ? "IA generativa aprendizagem adolescentes ensino médio impactos estudo"
+          : "IA generativa educação aprendizagem impactos evidências") + suffix,
+      alternate:
+        (youth
+          ? "generative AI secondary school adolescents learning critical thinking study UNESCO OECD"
+          : "generative AI education student learning critical thinking research UNESCO OECD") +
+        suffix,
+      education,
+      youth,
+      detailed: true,
+      verified: !customFormat,
+    };
+  }
+  const detailed = Boolean(
+    essay ||
+    sourcedDocument ||
+    follow ||
+    explicitQuery(text) ||
+    /\b(?:em detalhes|aprofunde|analise|relatorio)\b/i.test(plain),
+  );
+  const query = detailed ? `${subject}${suffix}` : direct;
+  if (!query) return undefined;
+  return {
+    topic: subject,
+    query,
+    alternate: /\bsite:/i.test(query)
+      ? undefined
+      : `${subject} evidências fonte oficial`.slice(0, 300),
+    education,
+    youth,
+    detailed,
+    verified: detailed && !customFormat,
+  };
+}
+
+/** @param {string} answer @param {{title: string, url: string, index?: number}[]} [sources] @param {string} [notice] */
+export function appendWebSources(answer, sources = [], notice) {
   const marker = answer.indexOf(sourcesMarker);
   if (marker !== -1) answer = answer.slice(0, marker);
-  if (!sources.length) return answer;
-  const links = sources.map(({ title, url }, index) => {
+  if (!sources.length && !notice) return answer;
+  const links = sources.map(({ title, url, index }, position) => {
     const label = (title || new URL(url).hostname).replace(/[\\[\]<>*_&]/g, "\\$&");
-    return `${index + 1}. [${label}](<${url}>)`;
+    return index ? `- [${index}] [${label}](<${url}>)` : `${position + 1}. [${label}](<${url}>)`;
   });
-  return `${answer.trimEnd()}${sourcesMarker}### Fontes da web\n\n${links.join("\n")}`;
+  const footer = [
+    links.length ? `### Fontes da web\n\n${links.join("\n")}` : "",
+    notice && `### Limites da resposta\n\n${notice}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return `${answer.trimEnd()}${sourcesMarker}${footer}`;
 }
 
 /** @param {string} answer */
