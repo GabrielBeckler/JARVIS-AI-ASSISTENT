@@ -2076,3 +2076,33 @@ button {
   opacity: 0.6;
   cursor: default;
 }
+
+.browser-choices {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.browser-choices button {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: var(--panel-raised);
+  color: var(--text-strong);
+  cursor: pointer;
+}
+
+.browser-choices button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.browser-choices button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.browser-choices small {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

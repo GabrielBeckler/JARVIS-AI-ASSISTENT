@@ -1,5 +1,8 @@
 import type { Ref } from "react";
 import { Icon } from "../../components/Icon";
+import { BrowserChoices } from "../browser/BrowserChoices";
+import { BROWSER_TOOL_MODEL } from "../browser/browserIntent.js";
+import type { BrowserChoice } from "../browser/browserService.js";
 import { MarkdownMessage } from "../../components/MarkdownMessage.js";
 import { LocalToolMessage } from "../files/LocalToolMessage.js";
 import type { LocalEntry } from "../files/localToolService";
@@ -28,6 +31,8 @@ type Props = {
   voiceBusy: boolean;
   copyFeedbackByKey: Record<string, CopyFeedback>;
   localOutputs: Record<string, LocalOutput>;
+  browserChoice?: BrowserChoice;
+  onChooseBrowser: (messageId: string, index: number) => void;
   hasLocalChoice: (id: string) => boolean;
   onScroll: () => void;
   onCopy: (key: string, content: string) => void;
@@ -59,6 +64,8 @@ export function ChatMessages({
   voiceBusy,
   copyFeedbackByKey,
   localOutputs,
+  browserChoice,
+  onChooseBrowser,
   hasLocalChoice,
   onScroll,
   onCopy,
@@ -125,6 +132,13 @@ export function ChatMessages({
                     />
                   )}
                   {!isLocal && <MarkdownMessage content={sources} />}
+                  {browserChoice && messageId === browserChoice.messageId && (
+                    <BrowserChoices
+                      options={browserChoice.options}
+                      disabled={Boolean(activeRequestId)}
+                      onChoose={(index) => onChooseBrowser(messageId, index)}
+                    />
+                  )}
                 </div>
               ) : (
                 <p>{message.content}</p>
@@ -166,7 +180,9 @@ export function ChatMessages({
                 <div className="message-failure-label">
                   {message.role === "assistant"
                     ? "Resposta interrompida · não será enviada no próximo contexto"
-                    : "Envio falhou · pergunta preservada"}
+                    : message.model === BROWSER_TOOL_MODEL
+                      ? "Pedido de navegação interrompido"
+                      : "Envio falhou · pergunta preservada"}
                 </div>
               )}
               {message.role === "assistant" && message.metrics && (
@@ -188,15 +204,17 @@ export function ChatMessages({
                   )}
                 </div>
               )}
-              {message.role === "user" && message.delivery === "failed" && (
-                <button
-                  className="retry-message"
-                  onClick={() => onRetry(message.id)}
-                  disabled={Boolean(activeRequestId)}
-                >
-                  Tentar novamente
-                </button>
-              )}
+              {message.role === "user" &&
+                message.delivery === "failed" &&
+                message.model !== BROWSER_TOOL_MODEL && (
+                  <button
+                    className="retry-message"
+                    onClick={() => onRetry(message.id)}
+                    disabled={Boolean(activeRequestId)}
+                  >
+                    Tentar novamente
+                  </button>
+                )}
             </div>
           </article>
         );

@@ -1,6 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Icon } from "../components/Icon";
+import {
+  BROWSER_TOOL_MODEL,
+  browserChoiceFor,
+  browserHistoryText,
+  browserRequestFor,
+} from "../features/browser/browserIntent.js";
+import { runBrowserRequest, type BrowserChoice } from "../features/browser/browserService.js";
 import { ChatComposer } from "../features/chat/ChatComposer";
 import { ChatMessages, type CopyFeedback, type StreamState } from "../features/chat/ChatMessages";
 import { ConversationDialog } from "../features/chat/ConversationDialog";
@@ -152,6 +159,7 @@ function App() {
     Record<string, StreamState>
   >({});
   const [localChoices, setLocalChoices] = useState<Record<string, LocalChoice>>({});
+  const [browserChoices, setBrowserChoices] = useState<Record<string, BrowserChoice>>({});
   const [localOutputs, setLocalOutputs] = useState<Record<string, LocalOutput>>({});
   const [errorsByConversation, setErrorsByConversation] = useState<Record<string, string>>({});
   const [copyFeedbackByKey, setCopyFeedbackByKey] = useState<Record<string, CopyFeedback>>({});
@@ -159,6 +167,7 @@ function App() {
   const [clockNow, setClockNow] = useState(0);
   const [statusError, setStatusError] = useState("");
   const activeRequestsRef = useRef(new Map<string, string>());
+  const browserRequests = useRef(new Map<string, string>());
   const requestTextRef = useRef(new Map<string, string>());
   const firstContentVisibleRef = useRef(new Map<string, number>());
   const preserveLegacyCopyRef = useRef(false);
@@ -182,8 +191,15 @@ function App() {
   const pendingLocalMessage = [...active.messages]
     .reverse()
     .find((message) => message.id && localChoices[message.id]);
+  const pendingBrowserChoice =
+    browserChoices[active.id]?.messageId === active.messages[active.messages.length - 1]?.id
+      ? browserChoices[active.id]
+      : undefined;
+  const draftBrowserIntent = browserRequestFor(draft);
   const draftSendsWebQuery =
-    !localRequestFor(draft) && Boolean(planChatRequest(draft, active.messages).webQuery);
+    !draftBrowserIntent &&
+    !localRequestFor(draft) &&
+    Boolean(planChatRequest(draft, active.messages).webQuery);
   const acceptDictation = useCallback((id: string, text: string) => {
     dictatedDrafts.current.add(id);
     setDraftsByConversation((drafts) => {
@@ -615,6 +631,11 @@ function App() {
       for (const message of messages) if (message.id) delete next[message.id];
       return next;
     };
+    setBrowserChoices((items) => {
+      const next = { ...items };
+      delete next[id];
+      return next;
+    });
     setLocalOutputs(removeLocalMessages);
     setLocalChoices(removeLocalMessages);
     const next = conversations.find((item) => item.id !== id && !item.archived);
@@ -719,6 +740,7 @@ function App() {
     retryMessageId?: string,
     localSelection?: { messageId: string; path: string },
     spoken?: SpokenRequest,
+    browserSelection?: { messageId: string; index: number },
   ) => {
     event?.preventDefault();
     if (chatStoreStatus === "checking") return;
@@ -733,12 +755,26 @@ function App() {
         )
       : undefined;
     if (retryMessageId && !retrying) return;
-    const content =
-      spoken?.content.trim() ?? localSelection?.path ?? retrying?.content ?? draft.trim();
-    if (!content) return;
+    if (browserSelection && browserSelection.messageId !== pendingBrowserChoice?.messageId) return;
+    const content = browserSelection
+      ? ""
+      : (spoken?.content.trim() ?? localSelection?.path ?? retrying?.content ?? draft.trim());
+    const optionIndex =
+      browserSelection?.index ??
+      (pendingBrowserChoice
+        ? browserChoiceFor(content, pendingBrowserChoice.options.length)
+        : null);
+    const browserOption =
+      optionIndex === null ? undefined : pendingBrowserChoice?.options[optionIndex];
+    if (browserSelection && !browserOption) return;
+    if (!content && !browserOption) return;
+    const browserRequest = localSelection
+      ? null
+      : (browserOption?.target ?? browserRequestFor(content));
+    const storedContent = browserRequest ? browserHistoryText(browserRequest) : content;
     const choiceId = localSelection?.messageId ?? pendingLocalMessage?.id;
     const choice = choiceId ? localChoices[choiceId] : undefined;
-    const parsed = localRequestFor(content, choice?.intent);
+    const parsed = browserRequest ? null : localRequestFor(content, choice?.intent);
     const choicePath =
       localSelection?.path ??
       (parsed?.intent === choice?.intent ? parsed?.selectedPath : undefined);
@@ -755,7 +791,7 @@ function App() {
       Boolean(spoken) ||
       (retrying
         ? Boolean(retrying.id && dictatedQuestions.current.has(retrying.id))
-        : !localSelection && dictatedDrafts.current.delete(conversation.id));
+        : !localSelection && !browserSelection && dictatedDrafts.current.delete(conversation.id));
     if (activeId !== conversation.id) setActiveId(conversation.id);
 
     const requestContext = createRequestContext(
@@ -767,7 +803,12 @@ function App() {
     const history = retrying
       ? conversation.messages.slice(0, conversation.messages.indexOf(retrying))
       : conversation.messages;
-    const plan = localIntent ? null : planChatRequest(content, history);
+    const plan = localIntent || browserRequest ? null : planChatRequest(content, history);
+    const toolModel = browserRequest
+      ? BROWSER_TOOL_MODEL
+      : localIntent
+        ? LOCAL_TOOL_MODEL
+        : requestedModel;
     const isCurrent = () => isCurrentRequest(activeRequestsRef.current, conversationId, requestId);
     const now = Date.now();
     const startedAt = performance.now();
@@ -778,8 +819,8 @@ function App() {
       ...(retrying ?? {}),
       id: retrying?.id ?? crypto.randomUUID(),
       role: "user",
-      content,
-      model: localIntent ? LOCAL_TOOL_MODEL : requestedModel,
+      content: storedContent,
+      model: toolModel,
       createdAt: now,
       requestId,
       delivery: "pending",
@@ -787,8 +828,16 @@ function App() {
     if (readAnswer) dictatedQuestions.current.add(userMessage.id!);
     let answer = "";
 
-    if (!localIntent) statusCheckRef.current += 1;
+    if (!localIntent && !browserRequest) statusCheckRef.current += 1;
+    if (browserRequest) browserRequests.current.set(conversationId, requestId);
     setRequestState(conversationId, requestId);
+    if (pendingBrowserChoice) {
+      setBrowserChoices((items) => {
+        const next = { ...items };
+        delete next[conversationId];
+        return next;
+      });
+    }
     const localStatus =
       localIntent &&
       {
@@ -801,6 +850,8 @@ function App() {
         inspect_path: "Verificando caminho",
       }[localIntent.action];
     const phase =
+      (browserRequest &&
+        (browserRequest.kind === "youtube" ? "Buscando no YouTube" : "Preparando navegação")) ||
       localStatus ||
       (plan?.system
         ? "Consultando computador"
@@ -818,7 +869,7 @@ function App() {
         webSearch: Boolean(plan?.webQuery),
         requestId,
         content: "",
-        model: localIntent ? LOCAL_TOOL_MODEL : requestedModel,
+        model: toolModel,
         createdAt: now,
         startedAt,
         firstContentMs: null,
@@ -838,7 +889,7 @@ function App() {
       delete next[conversationId];
       return next;
     });
-    if (!retrying && !localSelection && !spoken)
+    if (!retrying && !localSelection && !browserSelection && !spoken)
       setDraftsByConversation((drafts) => setConversationDraft(drafts, conversationId, ""));
     setConversations((items) =>
       (items.length ? items : [conversation]).map((item) => {
@@ -851,7 +902,7 @@ function App() {
           title: resolveConversationTitle(
             item.messages.length === 0 && item.title === "Nova conversa" ? undefined : item.title,
             item.messages,
-            content,
+            storedContent,
           ),
           updatedAt: now,
           messages,
@@ -860,6 +911,45 @@ function App() {
     );
 
     try {
+      if (browserRequest) {
+        const result = await runBrowserRequest(browserRequest, requestId, isCurrent).catch(
+          (error: unknown) => ({
+            message:
+              typeof error === "string" ? error : "Falha ao preparar a navegação no Firefox.",
+            options: undefined,
+          }),
+        );
+        if (!result || !isCurrent()) return;
+        const assistantMessageId = crypto.randomUUID();
+        const completedAt = Date.now();
+        setConversations((items) => {
+          const sent = updateMessage(items, conversationId, userMessage.id!, { delivery: "sent" });
+          return appendAssistantOnce(sent, conversationId, requestId, {
+            id: assistantMessageId,
+            role: "assistant",
+            content: result.message,
+            model: BROWSER_TOOL_MODEL,
+            createdAt: completedAt,
+            requestId,
+            delivery: "sent",
+          }).map((item) =>
+            item.id === conversationId ? { ...item, updatedAt: completedAt } : item,
+          );
+        });
+        if (result.options?.length) {
+          const options = result.options;
+          setBrowserChoices((items) => ({
+            ...items,
+            [conversationId]: { messageId: assistantMessageId, options },
+          }));
+        }
+        if (readAnswer) {
+          dictatedQuestions.current.delete(userMessage.id!);
+          spoken?.onFirstText();
+          voice.finishReply(requestId, result.message);
+        }
+        return;
+      }
       if (localRequest) {
         const { intent, reference } = localRequest;
         let { selectedPath } = localRequest;
@@ -1120,6 +1210,8 @@ function App() {
       });
     } finally {
       requestTextRef.current.delete(requestId);
+      if (browserRequests.current.get(conversationId) === requestId)
+        browserRequests.current.delete(conversationId);
       if (isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) {
         setRequestState(conversationId, null);
         setStreamingByConversation((items) => {
@@ -1135,6 +1227,8 @@ function App() {
   const cancelGeneration = (conversationId: string, requestId: string) => {
     if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
     voice.stopReply(requestId);
+    const browserRequest = browserRequests.current.get(conversationId) === requestId;
+    if (browserRequest) browserRequests.current.delete(conversationId);
     const stream = streamingByConversation[conversationId];
     const partial = requestTextRef.current.get(requestId) ?? stream?.content;
     requestTextRef.current.delete(requestId);
@@ -1148,9 +1242,11 @@ function App() {
     });
     setErrorsByConversation((items) => ({
       ...items,
-      [conversationId]: partial
-        ? "Geração cancelada. O trecho parcial foi preservado como incompleto e não será enviado ao modelo."
-        : "Geração cancelada antes do primeiro trecho de texto.",
+      [conversationId]: browserRequest
+        ? "Pedido de navegação interrompido. Ações já encaminhadas ao Firefox podem aparecer no navegador."
+        : partial
+          ? "Geração cancelada. O trecho parcial foi preservado como incompleto e não será enviado ao modelo."
+          : "Geração cancelada antes do primeiro trecho de texto.",
     }));
     setConversations((items) => {
       let next = updateMessage(
@@ -1182,6 +1278,12 @@ function App() {
       return next;
     });
   };
+
+  useLayoutEffect(() => {
+    for (const [conversationId, requestId] of browserRequests.current) {
+      if (conversationId !== active.id) cancelGeneration(conversationId, requestId);
+    }
+  }, [active.id]);
 
   const voiceConversation = useVoiceConversation({
     conversationId: active.id,
@@ -1353,6 +1455,10 @@ function App() {
               voiceBusy={voiceBusy || voiceConversation.active}
               copyFeedbackByKey={copyFeedbackByKey}
               localOutputs={localOutputs}
+              browserChoice={pendingBrowserChoice}
+              onChooseBrowser={(messageId, index) =>
+                void sendMessage(undefined, undefined, undefined, undefined, { messageId, index })
+              }
               hasLocalChoice={(id) => Boolean(localChoices[id])}
               onScroll={rememberMessageScroll}
               onCopy={copyResponse}
@@ -1398,6 +1504,10 @@ function App() {
             textarea={textarea}
             draft={draft}
             draftSendsWebQuery={draftSendsWebQuery}
+            draftUsesBrowser={Boolean(draftBrowserIntent)}
+            isNavigating={Boolean(
+              activeRequestId && browserRequests.current.get(active.id) === activeRequestId,
+            )}
             isDictatedDraft={dictatedDrafts.current.has(active.id)}
             showJumpToLatest={showJumpToLatest && active.messages.length > 0}
             isRestoring={chatStoreStatus === "checking"}

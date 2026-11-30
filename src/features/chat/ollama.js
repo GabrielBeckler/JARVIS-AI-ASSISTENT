@@ -1,4 +1,5 @@
 import { webSourcesMarkdown, withoutWebSources } from "../web-search/webSearch.js";
+import { BROWSER_TOOL_MODEL } from "../browser/browserIntent.js";
 import { LOCAL_TOOL_MODEL } from "../files/localTools.js";
 
 /** @typedef {import("../../services/ollamaService").OllamaMessage} OllamaMessage */
@@ -44,9 +45,10 @@ export function isModelInstalled(models, requestedModel) {
 
 /** @param {readonly StoredMessage[]} messages @returns {OllamaMessage[]} */
 export function toChatContext(messages) {
+  const isTool = (message) => [LOCAL_TOOL_MODEL, BROWSER_TOOL_MODEL].includes(message.model);
   const localRequests = new Set(
     messages
-      .filter((message) => message.model === LOCAL_TOOL_MODEL)
+      .filter(isTool)
       .map((message) => message.requestId)
       .filter(Boolean),
   );
@@ -55,7 +57,7 @@ export function toChatContext(messages) {
       (message) =>
         message.delivery !== "failed" &&
         message.delivery !== "pending" &&
-        message.model !== LOCAL_TOOL_MODEL &&
+        !isTool(message) &&
         !localRequests.has(message.requestId),
     )
     .map(({ role, content }) => {

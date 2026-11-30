@@ -9,6 +9,8 @@ type Props = {
   textarea: Ref<HTMLTextAreaElement>;
   draft: string;
   draftSendsWebQuery: boolean;
+  draftUsesBrowser: boolean;
+  isNavigating: boolean;
   isDictatedDraft: boolean;
   showJumpToLatest: boolean;
   isRestoring: boolean;
@@ -26,6 +28,8 @@ export function ChatComposer({
   textarea,
   draft,
   draftSendsWebQuery,
+  draftUsesBrowser,
+  isNavigating,
   isDictatedDraft,
   showJumpToLatest,
   isRestoring,
@@ -80,8 +84,8 @@ export function ChatComposer({
                 type="button"
                 className="send-button cancel-generation"
                 onClick={onCancel}
-                aria-label="Parar geração"
-                title="Parar geração"
+                aria-label={isNavigating ? "Cancelar navegação" : "Parar geração"}
+                title={isNavigating ? "Cancelar navegação" : "Parar geração"}
               >
                 <Icon name="stop" size={15} />
               </button>
@@ -108,9 +112,11 @@ export function ChatComposer({
         />
         <p className="privacy-note">
           <span className="lock-icon">⌑</span>{" "}
-          {draftSendsWebQuery
-            ? "A consulta será enviada a um buscador. A resposta é gerada no computador."
-            : "As conversas são processadas localmente no seu computador."}
+          {draftUsesBrowser
+            ? "Este comando usa o Firefox ou localiza uma página para abrir nele."
+            : draftSendsWebQuery
+              ? "A consulta será enviada a um buscador. A resposta é gerada no computador."
+              : "As conversas são processadas localmente no seu computador."}
         </p>
       </div>
     </div>

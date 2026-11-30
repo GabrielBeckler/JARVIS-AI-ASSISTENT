@@ -1,3 +1,4 @@
+mod browser;
 mod chat_store;
 mod essay;
 mod local_tools;
@@ -29,6 +30,35 @@ static CHAT_CANCELLATIONS: OnceLock<Mutex<ChatCancellationRegistry>> = OnceLock:
 
 fn chat_cancellations() -> &'static Mutex<ChatCancellationRegistry> {
     CHAT_CANCELLATIONS.get_or_init(|| Mutex::new(ChatCancellationRegistry::default()))
+}
+
+struct RequestCancellation<'a> {
+    id: &'a str,
+    token: CancellationToken,
+}
+
+impl<'a> RequestCancellation<'a> {
+    fn begin(id: &'a str) -> Self {
+        let token = CancellationToken::new();
+        let mut registry = chat_cancellations()
+            .lock()
+            .expect("chat cancellation registry poisoned");
+        if registry.cancelled_before_start.remove(id) {
+            token.cancel();
+        }
+        registry.active.insert(id.to_owned(), token.clone());
+        Self { id, token }
+    }
+}
+
+impl Drop for RequestCancellation<'_> {
+    fn drop(&mut self) {
+        chat_cancellations()
+            .lock()
+            .expect("chat cancellation registry poisoned")
+            .active
+            .remove(self.id);
+    }
 }
 
 #[tauri::command]
@@ -90,18 +120,8 @@ async fn ollama_chat(
     essay: Option<essay::EssayRequest>,
     on_event: Channel<ChatStreamEvent>,
 ) -> Result<ChatResponse, ollama::OllamaError> {
-    let cancellation = CancellationToken::new();
-    {
-        let mut registry = chat_cancellations()
-            .lock()
-            .expect("chat cancellation registry poisoned");
-        if registry.cancelled_before_start.remove(&request_id) {
-            cancellation.cancel();
-        }
-        registry
-            .active
-            .insert(request_id.clone(), cancellation.clone());
-    }
+    let request = RequestCancellation::begin(&request_id);
+    let cancellation = request.token.clone();
     let result = async {
         let mut notice = None;
         let mut search_ms = None;
@@ -203,11 +223,6 @@ async fn ollama_chat(
         })
     }
     .await;
-    chat_cancellations()
-        .lock()
-        .expect("chat cancellation registry poisoned")
-        .active
-        .remove(&request_id);
     result
 }
 
@@ -330,6 +345,8 @@ pub fn run() {
             system_metrics::system_snapshot,
             ollama_list_models,
             local_tool_execute,
+            browser::browser_open,
+            browser::browser_find_youtube,
             ollama_chat,
             ollama_cancel_chat,
             export_markdown_dialog,

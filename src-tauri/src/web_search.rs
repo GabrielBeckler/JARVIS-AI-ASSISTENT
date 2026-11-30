@@ -18,7 +18,7 @@ const MAX_RESPONSE_BYTES: usize = 512 * 1024;
 #[derive(Debug, Deserialize)]
 pub struct SearchResult {
     pub(crate) title: String,
-    url: String,
+    pub(crate) url: String,
     #[serde(default)]
     pub(crate) content: String,
 }

@@ -2,7 +2,7 @@
 
 Assistente desktop local em desenvolvimento, feito com Tauri 2, React, TypeScript e Rust. O projeto tem como plataforma alvo o Fedora Linux com KDE Plasma e Wayland, com conversas realizadas por meio de um servidor Ollama local.
 
-> **Status:** aplicação local funcional em evolução. Chat com streaming, persistência SQLite e dashboard de métricas reais estão implementados. Voz, gestão de projetos e ferramentas de agente ainda não fazem parte do fluxo atual.
+> **Status** — Chat com streaming, voz local, persistência SQLite, navegação no Firefox e dashboard de métricas do computador.
 
 ## Índice
 
@@ -13,6 +13,7 @@ Assistente desktop local em desenvolvimento, feito com Tauri 2, React, TypeScrip
 - [Instalação no Fedora](#instalação-no-fedora)
 - [Configuração do ambiente](#configuração-do-ambiente)
 - [Configuração do Ollama](#configuração-do-ollama)
+- [Navegação no Firefox](#navegação-no-firefox)
 - [Conversa por voz no Fedora](#conversa-por-voz-no-fedora)
 - [Execução e build](#execução-e-build)
 - [Privacidade e segurança](#privacidade-e-segurança)
@@ -49,6 +50,7 @@ O uso do Ollama e a execução local do modelo não exigem uma conta ou uma API 
 | Renderização de respostas | Markdown sem HTML bruto nem imagens remotas automáticas; links são filtrados |
 | Cadastro, pesquisa e permissões de projetos | Gestão de projetos ainda não implementada; a busca atual pesquisa títulos de conversas |
 | Ditado e conversa por voz | Transcrição local para revisão ou conversa com envio e leitura automáticos. Usa PipeWire, whisper.cpp, Piper e Vosk para a conversa contínua |
+| Navegação no Firefox | Abre sites e pesquisas em aba ou janela. Localiza páginas de canais e vídeos no YouTube |
 | Empacotamento e validação do RPM | Ainda não validados |
 
 O SQLite é a fonte persistente principal depois da inicialização. Conversas antigas em `localStorage` são importadas em uma transação e a chave original não é removida. Os dados do dashboard são leituras da máquina atual, não um inventário fixo de hardware.
@@ -230,6 +232,24 @@ Para conferir a chave sem imprimi-la, execute:
 ```
 
 Um HTTP 200 confirma o acesso. Para HTTP 401, confira a chave criada em ollama.com e inicie o Aurion com ela. Para HTTP 403, verifique o acesso à busca no painel da sua conta Ollama. Se o serviço retornar HTTP 402, verifique faturamento ou use o SearXNG local.
+
+## Navegação no Firefox
+
+No Fedora KDE, instale o Firefox nativo ou o Flatpak `org.mozilla.firefox` e inicie o J com `npm run tauri dev`. Digite um comando ou diga-o usando o Ditado ou a Conversa por voz. Em Ditado, revise e envie a transcrição. Em Conversa por voz, o J envia o pedido e lê o resultado automaticamente.
+
+- “Jota, abra o ChatGPT no navegador.”
+- “Abra https://www.mozilla.org no Firefox.”
+- “Jota, abra o YouTube.”
+- “Jota, pesquise inteligência artificial na educação.”
+- “Jota, pesquise receitas de pão em uma nova janela.”
+- “Jota, abra o canal Alô Zoca no YouTube.”
+- “Jota, abra o vídeo *nome do vídeo* no YouTube.”
+
+O J solicita uma aba por padrão. Para uma nova janela, diga “em uma nova janela”. O Firefox pode iniciar com o perfil padrão quando há uma só instalação e nenhuma sessão aberta. Quando uma instalação está em uso, o J tenta reutilizar a sessão gráfica existente. Se houver instalações ou sessões concorrentes, ou se o Firefox foi iniciado com um perfil explícito que o J não consegue reutilizar com segurança, deixe apenas a instalação desejada aberta em uma sessão padrão. O J confirma o encaminhamento do comando ao Firefox. O carregamento das páginas e a reprodução de vídeos ficam a cargo do navegador. [Parâmetros do Firefox](https://firefox-source-docs.mozilla.org/browser/CommandLineParameters.html) · [Referência do Flatpak](https://docs.flatpak.org/en/latest/flatpak-command-reference.html)
+
+“Pesquise [assunto]” abre resultados no DuckDuckGo. Para receber uma resposta com evidências no chat, diga “pesquise na web e cite fontes”. Na busca por um canal ou vídeo, o J usa o serviço de pesquisa configurado na seção [Pesquisa na web](#pesquisa-na-web). Se aparecerem opções, clique no nome ou diga “abra a segunda opção”. Se a busca falhar ou não houver correspondência confiável, o J oferece pesquisar no próprio YouTube. Você pode cancelar uma navegação em andamento ou trocar de conversa durante a busca. Pedidos já encaminhados ao Firefox podem aparecer no navegador.
+
+“Abra o aplicativo ChatGPT” oferece o site para confirmação. A abertura direta de aplicativos de desktop está disponível para o Firefox. As ações se limitam a abrir páginas e pesquisas. No histórico do J ficam resumos da ação, e os termos, endereços informados e alternativas permanecem em memória durante o uso. O Firefox e os serviços de pesquisa seguem suas próprias configurações de histórico. Consultas contendo arquivos locais, caminhos ou credenciais identificáveis são recusadas.
 
 ## Conversa por voz no Fedora
 
