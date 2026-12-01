@@ -835,9 +835,13 @@ button {
   transform: rotate(90deg);
 }
 .composer {
-  padding: 9px 10px 8px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  padding: 6px 8px 6px 13px;
   border: 1px solid var(--border-strong);
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--panel);
 }
 .composer:focus-within {
@@ -847,16 +851,17 @@ button {
 .composer textarea {
   display: block;
   width: 100%;
-  min-height: 27px;
+  min-height: 30px;
   max-height: 194px;
   overflow-x: hidden;
   overflow-y: hidden;
   resize: none;
-  padding: 2px 1px 6px;
+  padding: 4px 0 5px;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--text-strong);
+  caret-color: var(--peach);
   font-size: 14px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -864,133 +869,297 @@ button {
 .composer textarea::placeholder {
   color: var(--muted);
 }
-.composer-bottom,
-.composer-tools {
-  display: flex;
-  align-items: center;
+.composer .send-button:not(.cancel-generation) {
+  border-color: transparent;
+  background: transparent;
 }
-.composer-bottom {
-  justify-content: space-between;
+.composer .send-button.ready:not(:disabled) {
+  color: var(--accent);
 }
-.composer-tools {
-  min-width: 0;
-  gap: 8px;
+.composer .send-button.ready:not(:disabled):hover {
+  border-color: var(--border-strong);
+  background: var(--panel-raised);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .audio-controls {
   display: grid;
-  gap: 6px;
-  margin-top: 6px;
-  padding: 7px 10px;
+  min-width: 0;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--border-strong);
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
 }
-.audio-actions {
+.audio-toolbar,
+.audio-mode-controls,
+.audio-activity,
+.audio-session-actions,
+.audio-preferences,
+.wake-bar {
   display: flex;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px 10px;
+  gap: 8px 12px;
 }
-.audio-controls .voice-feedback {
+.audio-toolbar {
+  justify-content: space-between;
+}
+.audio-mode-controls {
+  flex: 1 1 auto;
+}
+.audio-mode {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
   margin: 0;
+  overflow-wrap: anywhere;
 }
-.audio-controls .voice-feedback:empty {
-  display: none;
+.audio-mode strong {
+  color: var(--text-strong);
+  font-weight: 650;
 }
-.voice-button {
-  display: inline-grid;
-  width: 34px;
-  height: 34px;
+.audio-mode-dot {
+  width: 7px;
+  height: 7px;
   flex: 0 0 auto;
-  place-items: center;
+  align-self: center;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+}
+.voice-action {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 31px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 11px;
   border: 1px solid var(--border-strong);
   border-radius: 7px;
-  background: var(--panel-raised);
-  color: var(--accent);
+  background: transparent;
+  color: var(--text);
   cursor: pointer;
 }
-.voice-button:hover:not(:disabled) {
+.voice-mode-button {
+  border-color: color-mix(in srgb, var(--accent) 64%, var(--border-strong));
+}
+.voice-action-primary {
+  min-height: 34px;
+  margin-inline-start: auto;
+  padding-inline: 13px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--canvas);
+  font-weight: 650;
+}
+.voice-action-primary[data-stage="recording"] {
+  border-color: var(--peach);
+  background: var(--peach);
+}
+.voice-action:hover:not(:disabled),
+.wake-toggle:hover:not(:disabled) {
   border-color: var(--accent);
   background: var(--panel-hover);
 }
-.voice-button[data-stage="recording"] {
-  border-color: var(--danger);
-  color: var(--danger);
+.voice-action-primary:hover:not(:disabled) {
+  background: var(--accent-bright);
 }
-.voice-button:disabled,
+.voice-action-primary[data-stage="recording"]:hover:not(:disabled) {
+  border-color: var(--peach);
+  background: color-mix(in srgb, var(--peach) 84%, white);
+}
+.voice-action:disabled,
+.wake-toggle:disabled {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: not-allowed;
+}
 .message-actions button:disabled {
   color: var(--muted);
   cursor: not-allowed;
 }
+.audio-controls button:focus-visible,
+.audio-controls select:focus-visible,
+.audio-controls input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.audio-activity[data-empty="true"],
+.audio-activity .voice-feedback:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.audio-session-actions {
+  gap: 7px;
+}
 .voice-feedback {
-  margin: 4px 0 0;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.voice-error {
+  flex-basis: 100%;
+  color: var(--peach);
+}
+.audio-preferences {
+  gap: 8px 14px;
+}
+.voice-choice,
+.voice-volume {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.voice-choice-model {
+  flex: 1 1 104px;
+}
+.voice-choice-interrupt {
+  flex: 1.25 1 190px;
+}
+.voice-volume {
+  flex: 1.3 1 152px;
+}
+.voice-select {
+  position: relative;
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.voice-select select {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 26px 4px 8px;
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--panel-raised);
+  color: var(--text-strong);
+  cursor: pointer;
+  font: inherit;
+}
+.voice-select select:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.voice-select select:disabled {
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 1;
+}
+.voice-select-icon {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: 50%;
+  display: flex;
+  transform: translateY(-50%) rotate(90deg);
+  pointer-events: none;
+}
+.voice-volume input {
+  width: 0;
+  min-width: 44px;
+  height: 22px;
+  flex: 1;
+  margin: 0;
+  appearance: none;
+  background: linear-gradient(to right, var(--accent) var(--voice-volume), var(--border-strong) var(--voice-volume)) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+.voice-volume input::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  appearance: none;
+  border-radius: 50%;
+  background: var(--text-strong);
+}
+.voice-volume input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-strong);
+}
+.voice-volume span {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.wake-bar {
+  gap: 5px 11px;
+}
+.wake-toggle {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 5px 2px 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.wake-track {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  flex: 0 0 auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--panel-raised);
+}
+.wake-track::after {
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-strong);
+  content: "";
+}
+.wake-toggle[data-state="on"] .wake-track {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.wake-toggle[data-state="on"] .wake-track::after {
+  inset-inline-start: 16px;
+  background: var(--canvas);
+}
+.wake-toggle:is([data-state="pending"], [data-state="error"]) .wake-track::after {
+  inset-inline-start: 9px;
+  background: var(--peach);
+}
+.wake-status {
+  min-width: 0;
+  flex: 1 1 155px;
   color: var(--muted);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.voice-feedback:empty {
-  margin: 0;
-}
-.voice-error {
-  color: var(--danger);
-}
-.voice-volume {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.voice-volume input {
-  width: clamp(48px, 6vw, 84px);
-  accent-color: var(--accent);
-}
-.voice-volume span {
-  min-width: 3ch;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.composer-hint {
-  color: var(--muted);
-  font-size: 12px;
-}
-.composer-hint span {
-  padding: 0 3px;
-  color: var(--border-strong);
-}
-.wake-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 10px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.audio-controls button:not(.voice-button) {
-  justify-self: start;
-  padding: 3px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel-raised);
-  color: var(--text);
-  cursor: pointer;
-}
-.audio-controls button:disabled {
-  color: var(--muted);
-  cursor: not-allowed;
-}
-.wake-bar button[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.audio-controls button:focus-visible,
-.audio-controls select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.wake-bar span[role="alert"] {
-  color: var(--danger);
+.wake-status:not([data-state="on"]) {
+  color: var(--peach);
 }
 .wake-settings {
   min-width: 0;
@@ -1050,14 +1219,18 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 9px;
   margin: 9px 0 0;
   color: var(--muted);
   font-size: 12px;
+  text-align: center;
 }
-.lock-icon {
-  color: var(--muted);
-  font-size: 12px;
+.privacy-note::before,
+.privacy-note::after {
+  height: 1px;
+  flex: 1 0 7px;
+  background: var(--line);
+  content: "";
 }
 .has-messages .composer-wrap {
   width: min(680px, calc(100% - 48px));
@@ -2029,20 +2202,6 @@ button {
   }
 }
 
-.voice-choice {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text);
-  font-size: 12px;
-}
-.voice-choice select {
-  color: var(--text);
-  background: var(--panel-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  padding: 5px;
-}
 .local-result-path {
   max-width: 100%;
   padding: 1px 3px;

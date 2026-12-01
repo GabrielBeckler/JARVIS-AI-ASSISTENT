@@ -36,7 +36,7 @@ export function WakeControl({
   const { state, text } = listeningStatus(wake, sessionActive);
   const action = snapshot?.enabled ? "Pausar escuta por Jota" : "Ativar escuta por Jota";
   const settled = state === "on" || state === "off";
-  const canRetry = state === "error" && snapshot?.enabled && !wake.error;
+  const canRetry = state === "error" && snapshot?.enabled;
 
   return (
     <div className="wake-bar">
@@ -54,7 +54,11 @@ export function WakeControl({
         <span className="wake-track" aria-hidden="true" />
         {settled ? "Escuta por Jota" : action}
       </button>
-      {settled && <span id={helpId} className="visually-hidden">{action}</span>}
+      {settled && (
+        <span id={helpId} className="visually-hidden">
+          {action}
+        </span>
+      )}
       <span
         id={statusId}
         className="wake-status"

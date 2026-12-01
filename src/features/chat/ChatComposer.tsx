@@ -44,6 +44,11 @@ export function ChatComposer({
   onCancel,
   onJumpToLatest,
 }: Props) {
+  const cancelLabel = isRunningCommand
+    ? "Interromper comando"
+    : isNavigating
+      ? "Cancelar navegação"
+      : "Parar geração";
   return (
     <div className="composer-area">
       {showJumpToLatest && (
@@ -75,46 +80,30 @@ export function ChatComposer({
             aria-label="Mensagem"
             aria-describedby="composer-hint"
           />
-          <div className="composer-bottom">
-            <div className="composer-tools">
-              <span className="composer-hint" id="composer-hint">
-                Enter para enviar <span>·</span> Shift + Enter para nova linha
-              </span>
-            </div>
-            {isSending ? (
-              <button
-                type="button"
-                className="send-button cancel-generation"
-                onClick={onCancel}
-                aria-label={
-                  isRunningCommand
-                    ? "Interromper comando"
-                    : isNavigating
-                      ? "Cancelar navegação"
-                      : "Parar geração"
-                }
-                title={
-                  isRunningCommand
-                    ? "Interromper comando"
-                    : isNavigating
-                      ? "Cancelar navegação"
-                      : "Parar geração"
-                }
-              >
-                <Icon name="stop" size={15} />
-              </button>
-            ) : (
-              <button
-                className={`send-button ${draft.trim() ? "ready" : ""}`}
-                type="submit"
-                disabled={!draft.trim() || isRestoring}
-                aria-label="Enviar mensagem"
-                title="Enviar mensagem"
-              >
-                <Icon name="send" size={16} />
-              </button>
-            )}
-          </div>
+          <span className="visually-hidden" id="composer-hint">
+            Enter para enviar. Shift + Enter para nova linha.
+          </span>
+          {isSending ? (
+            <button
+              type="button"
+              className="send-button cancel-generation"
+              onClick={onCancel}
+              aria-label={cancelLabel}
+              title={cancelLabel}
+            >
+              <Icon name="stop" size={16} />
+            </button>
+          ) : (
+            <button
+              className={`send-button ${draft.trim() ? "ready" : ""}`}
+              type="submit"
+              disabled={!draft.trim() || isRestoring}
+              aria-label="Enviar mensagem"
+              title="Enviar mensagem"
+            >
+              <Icon name="send" size={17} />
+            </button>
+          )}
         </form>
         <AudioControls
           voice={voice}
@@ -125,12 +114,11 @@ export function ChatComposer({
           hasDraft={Boolean(draft.trim() && isDictatedDraft)}
         />
         <p className="privacy-note">
-          <span className="lock-icon">⌑</span>{" "}
           {draftUsesBrowser
             ? "Este comando usa o Firefox ou localiza uma página para abrir nele."
             : draftSendsWebQuery
               ? "A consulta será enviada a um buscador. A resposta é gerada no computador."
-              : "As conversas são processadas localmente no seu computador."}
+              : "Ollama e voz locais. Pesquisas na web podem usar serviços externos."}
         </p>
       </div>
     </div>

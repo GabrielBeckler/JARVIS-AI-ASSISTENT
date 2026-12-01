@@ -59,7 +59,9 @@ export function AudioControls({ voice, conversation, wake, restoring, sending, h
         <div className="audio-mode-controls">
           <p className="audio-mode" role="status" aria-atomic="true">
             <span className="audio-mode-dot" aria-hidden="true" />
-            <span>Modo atual: <strong>{modeName}</strong></span>
+            <span>
+              Modo atual: <strong>{modeName}</strong>
+            </span>
           </p>
           <button
             type="button"
@@ -86,7 +88,9 @@ export function AudioControls({ voice, conversation, wake, restoring, sending, h
             type="button"
             className="voice-action voice-action-primary"
             disabled={!conversation.active && (restoring || sending || busy || !wake.snapshot)}
-            aria-label={conversation.active ? "Encerrar conversa por voz" : "Iniciar conversa por voz"}
+            aria-label={
+              conversation.active ? "Encerrar conversa por voz" : "Iniciar conversa por voz"
+            }
             onClick={conversation.active ? conversation.end : conversation.start}
           >
             {conversation.active ? "Encerrar conversa" : "Iniciar conversa"}
@@ -94,7 +98,7 @@ export function AudioControls({ voice, conversation, wake, restoring, sending, h
         )}
       </div>
 
-      <div className="audio-activity">
+      <div className="audio-activity" data-empty={!status && !error && !conversation.active}>
         <div className="voice-feedback" role="status" aria-atomic="true">
           {status}
         </div>
@@ -118,7 +122,11 @@ export function AudioControls({ voice, conversation, wake, restoring, sending, h
             )}
           </div>
         )}
-        {error && <p className="voice-feedback voice-error" role="alert">{error}</p>}
+        {error && (
+          <p className="voice-feedback voice-error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
 
       <div className="audio-preferences">
@@ -134,7 +142,9 @@ export function AudioControls({ voice, conversation, wake, restoring, sending, h
               <option value="cadu">Cadu</option>
               <option value="edresson">Edresson</option>
             </select>
-            <Icon name="chevron" size={14} className="voice-select-icon" />
+            <span className="voice-select-icon" aria-hidden="true">
+              <Icon name="chevron" size={14} />
+            </span>
           </span>
         </label>
         <label className="voice-volume" title="Volume aplicado ao próximo trecho de voz">
@@ -154,7 +164,13 @@ export function AudioControls({ voice, conversation, wake, restoring, sending, h
         </label>
         <label
           className="voice-choice voice-choice-interrupt"
-          title={isDictation ? "Disponível em Conversa por voz" : conversation.active ? "Encerre a conversa para alterar" : undefined}
+          title={
+            isDictation
+              ? "Disponível em Conversa por voz"
+              : conversation.active
+                ? "Encerre a conversa para alterar"
+                : undefined
+          }
         >
           Interromper
           <span className="voice-select">
@@ -162,13 +178,17 @@ export function AudioControls({ voice, conversation, wake, restoring, sending, h
               aria-label="Forma de interrupção da conversa por voz"
               value={conversation.policy}
               disabled={interruptDisabled}
-              onChange={(event) => conversation.changePolicy(event.currentTarget.value as InterruptPolicy)}
+              onChange={(event) =>
+                conversation.changePolicy(event.currentTarget.value as InterruptPolicy)
+              }
             >
               <option value="keyword">Jota ou botão</option>
               <option value="speech">Fala ou botão</option>
               <option value="button">Somente botão</option>
             </select>
-            <Icon name="chevron" size={14} className="voice-select-icon" />
+            <span className="voice-select-icon" aria-hidden="true">
+              <Icon name="chevron" size={14} />
+            </span>
           </span>
         </label>
       </div>

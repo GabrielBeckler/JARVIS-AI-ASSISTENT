@@ -219,22 +219,25 @@ export function useVoiceConversation(options: Options) {
     if (turn && !turn.interrupted && !sending && !voiceBusy) saveTurn(null);
   }, [turn, sending, voiceBusy]);
 
-  const error = commandError || (active && snapshot?.stage === "error" ? snapshot.detail : "");
+  const sessionStage =
+    activeSessionId && routeSessionId === activeSessionId ? snapshot?.stage : undefined;
+  const error =
+    commandError || (sessionStage === "error" ? snapshot?.detail || "Falha no microfone." : "");
   const status = !active
     ? ""
     : active.paused
       ? "Microfone pausado"
       : voiceStage === "playing"
         ? "Falando"
-        : snapshot?.stage === "transcribing"
+        : sessionStage === "transcribing"
           ? "Transcrevendo"
-          : snapshot?.stage === "error" || commandError
+          : error
             ? "Microfone indisponível"
             : turn?.interrupted
               ? "Ouvindo a interrupção"
               : turn || sending || voiceBusy
                 ? "Pensando"
-                : snapshot?.stage === "listening" || snapshot?.stage === "capturing"
+                : sessionStage === "listening" || sessionStage === "capturing"
                   ? "Ouvindo"
                   : "Preparando o microfone";
 
