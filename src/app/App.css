@@ -2106,3 +2106,98 @@ button {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+
+.command-settings > h3,
+.command-presets > h4 {
+  margin: 0 0 6px;
+}
+
+.command-settings-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.command-settings-list li {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.command-settings-list small,
+.command-editor small {
+  color: var(--muted);
+}
+
+.command-buttons,
+.command-presets,
+.command-confirmation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.command-presets > h4 {
+  flex-basis: 100%;
+}
+
+.command-buttons button {
+  padding: 3px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--panel-raised);
+  color: var(--text-strong);
+}
+
+.command-buttons button:disabled {
+  color: var(--muted);
+}
+
+.command-editor {
+  display: grid;
+  gap: 8px;
+  max-height: 72vh;
+  overflow: auto;
+}
+
+.command-editor label.command-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.command-editor .command-checkbox input {
+  width: auto;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.command-editor textarea,
+.command-editor select {
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--text-strong);
+  background: var(--panel-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+}
+
+.command-editor textarea {
+  resize: vertical;
+}
+
+.command-review {
+  overflow-wrap: anywhere;
+}
+
+.command-review dd {
+  margin-left: 0;
+  white-space: pre-wrap;
+}

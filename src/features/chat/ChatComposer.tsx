@@ -11,6 +11,7 @@ type Props = {
   draftSendsWebQuery: boolean;
   draftUsesBrowser: boolean;
   isNavigating: boolean;
+  isRunningCommand: boolean;
   isDictatedDraft: boolean;
   showJumpToLatest: boolean;
   isRestoring: boolean;
@@ -30,6 +31,7 @@ export function ChatComposer({
   draftSendsWebQuery,
   draftUsesBrowser,
   isNavigating,
+  isRunningCommand,
   isDictatedDraft,
   showJumpToLatest,
   isRestoring,
@@ -84,8 +86,20 @@ export function ChatComposer({
                 type="button"
                 className="send-button cancel-generation"
                 onClick={onCancel}
-                aria-label={isNavigating ? "Cancelar navegação" : "Parar geração"}
-                title={isNavigating ? "Cancelar navegação" : "Parar geração"}
+                aria-label={
+                  isRunningCommand
+                    ? "Interromper comando"
+                    : isNavigating
+                      ? "Cancelar navegação"
+                      : "Parar geração"
+                }
+                title={
+                  isRunningCommand
+                    ? "Interromper comando"
+                    : isNavigating
+                      ? "Cancelar navegação"
+                      : "Parar geração"
+                }
               >
                 <Icon name="stop" size={15} />
               </button>

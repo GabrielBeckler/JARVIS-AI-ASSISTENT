@@ -1,3 +1,4 @@
+import { COMMAND_TOOL_MODEL } from "../commands/commandIntent.js";
 import { LOCAL_TOOL_MODEL, localRequestFor } from "../files/localTools.js";
 import { isClockQuestion, systemQuestionFor } from "../system/systemContext.js";
 import { topicFromInstruction, usesOnlyProvidedText } from "../chat/essayRequest.js";
@@ -71,8 +72,8 @@ function previousWebTopic(messages) {
     const question = completed[index--];
     if (
       question?.role !== "user" ||
-      question.model === LOCAL_TOOL_MODEL ||
-      answer?.model === LOCAL_TOOL_MODEL
+      [LOCAL_TOOL_MODEL, COMMAND_TOOL_MODEL].includes(question.model) ||
+      [LOCAL_TOOL_MODEL, COMMAND_TOOL_MODEL].includes(answer?.model)
     )
       break;
     const text = cleanQuestion(question.content);

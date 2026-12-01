@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
-mod firefox;
+pub(crate) mod firefox;
 #[cfg(target_os = "linux")]
-mod linux;
+pub(crate) mod linux;
 
 use std::collections::HashSet;
 
@@ -71,6 +71,7 @@ pub struct SavedBrowserTarget {
 #[serde(rename_all = "snake_case")]
 pub enum DesktopApplication {
     Spotify,
+    VsCode,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -190,7 +191,7 @@ fn has_private_assignment(value: &str) -> bool {
     })
 }
 
-fn direct_url(value: &str) -> Result<Url, &'static str> {
+pub(crate) fn direct_url(value: &str) -> Result<Url, &'static str> {
     let url = http_url(value)?;
     let private = url
         .query_pairs()

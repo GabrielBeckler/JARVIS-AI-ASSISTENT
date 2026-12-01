@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Icon } from "../components/Icon";
 import { ThemedSelect } from "../components/ThemedSelect";
 import { SystemDashboard } from "../features/system/SystemDashboard";
@@ -17,6 +18,7 @@ type Props = {
   statusClass: string;
   keepAlive: string;
   wake: ReturnType<typeof useWakeWord>;
+  commands: ReactNode;
   onPanelChange: (panel: DashboardTab) => void;
   onModelChange: (model: string) => void;
   onKeepAliveChange: (keepAlive: string) => void;
@@ -33,6 +35,7 @@ export function WorkspaceDashboard({
   statusClass,
   keepAlive,
   wake,
+  commands,
   onPanelChange,
   onModelChange,
   onKeepAliveChange,
@@ -77,11 +80,8 @@ export function WorkspaceDashboard({
       >
         {panel === "system" && <SystemDashboard />}
         {panel === "ai" && (
-          <div
-            className="dashboard-content"
-            tabIndex={0}
-            aria-label="Configuração do modelo e serviço"
-          >
+          <div className="dashboard-content" tabIndex={0} aria-label="Configurações do workspace">
+            {commands}
             <div className="ai-card">
               <div className="ai-card-top">
                 <span className="ai-symbol">

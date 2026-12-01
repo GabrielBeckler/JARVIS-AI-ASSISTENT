@@ -142,7 +142,7 @@ fn save_settings(path: &Path, settings: Settings) -> Result<(), String> {
     write_file(path, &data)
 }
 
-fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {
+pub(crate) fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {
     let parent = path.parent().expect("settings have a parent directory");
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;

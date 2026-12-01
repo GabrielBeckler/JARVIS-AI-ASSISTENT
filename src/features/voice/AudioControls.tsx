@@ -1,4 +1,6 @@
+import type { CSSProperties } from "react";
 import { Icon } from "../../components/Icon";
+import { WakeControl } from "./WakeControl";
 import type { useLocalVoice } from "./useLocalVoice";
 import type { useVoiceConversation } from "./useVoiceConversation";
 import type { InterruptPolicy, useWakeWord } from "./useWakeWord";
@@ -15,13 +17,22 @@ type Props = {
 export function AudioControls({ voice, conversation, wake, restoring, sending, hasDraft }: Props) {
   const stage = voice.state.stage;
   const busy = stage !== "idle" && stage !== "error";
+  const isDictation = conversation.mode === "dictation";
+  const modeName = isDictation ? "Ditado" : "Conversa por voz";
+  const nextMode = isDictation ? "conversation" : "dictation";
+  const nextModeName = isDictation ? "Conversa por voz" : "Ditado";
+  const capturePending = stage === "starting" || stage === "transcribing";
   const recordLabel =
     stage === "recording"
-      ? "Encerrar gravação e transcrever"
-      : busy
-        ? "Interromper operação de voz"
-        : "Gravar mensagem";
-  const dictationStatus = {
+      ? "Transcrever ditado"
+      : capturePending
+        ? "Cancelar ditado"
+        : stage === "stopping"
+          ? "Interrompendo…"
+          : busy
+            ? "Parar áudio"
+            : "Gravar ditado";
+  const audioStatus = {
     idle: hasDraft ? "Revise a transcrição e envie quando estiver pronta." : "",
     error: "",
     starting: "Abrindo microfone…",
@@ -32,148 +43,136 @@ export function AudioControls({ voice, conversation, wake, restoring, sending, h
     playing: "Falando",
     stopping: "Interrompendo áudio…",
   }[stage];
+  const status = conversation.active ? conversation.status : audioStatus;
+  const error = conversation.error || (voice.state.stage === "error" ? voice.state.error : "");
+  const interruptDisabled = isDictation || conversation.active;
+
+  function toggleDictation() {
+    if (stage === "recording") void voice.finishCapture();
+    else if (busy) voice.stop();
+    else void voice.startCapture();
+  }
+
   return (
     <section className="audio-controls" aria-label="Controles de voz">
-      <div className="audio-actions">
-        <label className="voice-choice">
-          Modo de voz
-          <select
-            value={conversation.mode}
-            onChange={(event) =>
-              conversation.changeMode(
-                event.currentTarget.value === "conversation" ? "conversation" : "dictation",
-              )
-            }
-          >
-            <option value="dictation">Ditado</option>
-            <option value="conversation">Conversa por voz</option>
-          </select>
-        </label>
-        {conversation.mode === "dictation" ? (
+      <div className="audio-toolbar">
+        <div className="audio-mode-controls">
+          <p className="audio-mode" role="status" aria-atomic="true">
+            <span className="audio-mode-dot" aria-hidden="true" />
+            <span>Modo atual: <strong>{modeName}</strong></span>
+          </p>
           <button
             type="button"
-            className="voice-button"
+            className="voice-action voice-mode-button"
+            aria-label={`Alterar modo para ${nextModeName}`}
+            onClick={() => conversation.changeMode(nextMode)}
+          >
+            Alterar modo
+          </button>
+        </div>
+        {isDictation ? (
+          <button
+            type="button"
+            className="voice-action voice-action-primary"
             data-stage={stage}
             disabled={restoring || stage === "stopping"}
-            aria-label={recordLabel}
-            title={recordLabel}
-            onClick={() => {
-              if (stage === "recording") void voice.finishCapture();
-              else if (busy) voice.stop();
-              else void voice.startCapture();
-            }}
+            onClick={toggleDictation}
           >
-            <Icon name={busy ? "stop" : "mic"} size={16} />
+            <Icon name={stage === "recording" || busy ? "stop" : "mic"} size={15} />
+            {recordLabel}
           </button>
-        ) : conversation.active ? (
-          <>
-            <button type="button" onClick={conversation.togglePause}>
+        ) : (
+          <button
+            type="button"
+            className="voice-action voice-action-primary"
+            disabled={!conversation.active && (restoring || sending || busy || !wake.snapshot)}
+            aria-label={conversation.active ? "Encerrar conversa por voz" : "Iniciar conversa por voz"}
+            onClick={conversation.active ? conversation.end : conversation.start}
+          >
+            {conversation.active ? "Encerrar conversa" : "Iniciar conversa"}
+          </button>
+        )}
+      </div>
+
+      <div className="audio-activity">
+        <div className="voice-feedback" role="status" aria-atomic="true">
+          {status}
+        </div>
+        {conversation.active && (
+          <div className="audio-session-actions">
+            <button type="button" className="voice-action" onClick={conversation.togglePause}>
               {conversation.paused ? "Retomar microfone" : "Pausar microfone"}
             </button>
             <button
               type="button"
+              className="voice-action"
               disabled={!conversation.answering}
               onClick={conversation.stopAnswer}
             >
               Parar resposta
             </button>
-            <button type="button" onClick={conversation.end}>
-              Encerrar conversa por voz
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            disabled={restoring || sending || busy || !wake.snapshot}
-            onClick={conversation.start}
-          >
-            Iniciar conversa por voz
-          </button>
+            {conversation.error && (
+              <button type="button" className="voice-action" onClick={conversation.retry}>
+                Tentar microfone de novo
+              </button>
+            )}
+          </div>
         )}
+        {error && <p className="voice-feedback voice-error" role="alert">{error}</p>}
       </div>
-      <div className="audio-actions">
-        <label className="voice-choice">
+
+      <div className="audio-preferences">
+        <label className="voice-choice voice-choice-model">
           Voz
-          <select
-            aria-label="Escolher voz"
-            value={voice.voiceName}
-            onChange={(event) => voice.changeVoice(event.target.value)}
-          >
-            <option value="faber">Faber</option>
-            <option value="cadu">Cadu</option>
-            <option value="edresson">Edresson</option>
-          </select>
+          <span className="voice-select">
+            <select
+              aria-label="Escolher voz"
+              value={voice.voiceName}
+              onChange={(event) => voice.changeVoice(event.currentTarget.value)}
+            >
+              <option value="faber">Faber</option>
+              <option value="cadu">Cadu</option>
+              <option value="edresson">Edresson</option>
+            </select>
+            <Icon name="chevron" size={14} className="voice-select-icon" />
+          </span>
         </label>
         <label className="voice-volume" title="Volume aplicado ao próximo trecho de voz">
-          <Icon name="speaker" size={15} />
+          Volume
           <input
             type="range"
             min={0}
             max={100}
             step={1}
             value={voice.volume}
+            style={{ "--voice-volume": `${voice.volume}%` } as CSSProperties}
             aria-label="Volume da voz do J"
             aria-valuetext={`${voice.volume}%`}
             onChange={(event) => voice.changeVolume(event.currentTarget.valueAsNumber)}
           />
-          <span>{voice.volume}%</span>
+          <span aria-hidden="true">{voice.volume}%</span>
         </label>
-        {conversation.mode === "conversation" && (
-          <label className="voice-choice">
-            Interromper com
+        <label
+          className="voice-choice voice-choice-interrupt"
+          title={isDictation ? "Disponível em Conversa por voz" : conversation.active ? "Encerre a conversa para alterar" : undefined}
+        >
+          Interromper
+          <span className="voice-select">
             <select
+              aria-label="Forma de interrupção da conversa por voz"
               value={conversation.policy}
-              disabled={conversation.active}
-              onChange={(event) =>
-                conversation.changePolicy(event.currentTarget.value as InterruptPolicy)
-              }
+              disabled={interruptDisabled}
+              onChange={(event) => conversation.changePolicy(event.currentTarget.value as InterruptPolicy)}
             >
-              <option value="keyword">“Jota” ou botão</option>
+              <option value="keyword">Jota ou botão</option>
               <option value="speech">Fala ou botão</option>
               <option value="button">Somente botão</option>
             </select>
-          </label>
-        )}
+            <Icon name="chevron" size={14} className="voice-select-icon" />
+          </span>
+        </label>
       </div>
-      <div className="voice-feedback" role="status" aria-atomic="true">
-        {conversation.active ? conversation.status : dictationStatus}
-      </div>
-      {(conversation.error || voice.state.stage === "error") && (
-        <p className="voice-feedback voice-error" role="alert">
-          {conversation.error || (voice.state.stage === "error" && voice.state.error)}
-        </p>
-      )}
-      {conversation.active && conversation.error && (
-        <button type="button" onClick={conversation.retry}>
-          Tentar microfone de novo
-        </button>
-      )}
-      {wake.snapshot && (
-        <div className="wake-bar">
-          <button
-            type="button"
-            disabled={wake.updating}
-            aria-pressed={wake.snapshot.enabled}
-            onClick={() => void wake.configure({ enabled: !wake.snapshot?.enabled })}
-          >
-            {wake.snapshot.enabled ? "Pausar escuta por Jota" : "Ativar escuta por Jota"}
-          </button>
-          {!conversation.active && (
-            <span role={wake.snapshot.stage === "error" || wake.error ? "alert" : "status"}>
-              {wake.error || wake.label}
-            </span>
-          )}
-          {!conversation.active && wake.snapshot.enabled && wake.snapshot.stage === "error" && (
-            <button
-              type="button"
-              disabled={wake.updating}
-              onClick={() => void wake.configure({ enabled: true })}
-            >
-              Tentar de novo
-            </button>
-          )}
-        </div>
-      )}
+      <WakeControl wake={wake} sessionActive={conversation.active} />
     </section>
   );
 }

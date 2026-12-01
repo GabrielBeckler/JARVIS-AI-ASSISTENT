@@ -1,3 +1,6 @@
+import { CommandChoices } from "../commands/CommandChoices";
+import { COMMAND_TOOL_MODEL } from "../commands/commandIntent.js";
+import type { CommandChoice } from "../commands/commandsService";
 import type { Ref } from "react";
 import { Icon } from "../../components/Icon";
 import { BrowserChoices } from "../browser/BrowserChoices";
@@ -32,6 +35,8 @@ type Props = {
   copyFeedbackByKey: Record<string, CopyFeedback>;
   localOutputs: Record<string, LocalOutput>;
   browserChoice?: BrowserChoice;
+  commandChoice?: CommandChoice | null;
+  onChooseCommand: (messageId: string, index: number | null) => void;
   onChooseBrowser: (messageId: string, index: number) => void;
   hasLocalChoice: (id: string) => boolean;
   onScroll: () => void;
@@ -65,6 +70,8 @@ export function ChatMessages({
   copyFeedbackByKey,
   localOutputs,
   browserChoice,
+  commandChoice,
+  onChooseCommand,
   onChooseBrowser,
   hasLocalChoice,
   onScroll,
@@ -132,6 +139,13 @@ export function ChatMessages({
                     />
                   )}
                   {!isLocal && <MarkdownMessage content={sources} />}
+                  {commandChoice && messageId === commandChoice.messageId && (
+                    <CommandChoices
+                      commands={commandChoice.commands}
+                      disabled={Boolean(activeRequestId)}
+                      onChoose={(index) => onChooseCommand(messageId, index)}
+                    />
+                  )}
                   {browserChoice && messageId === browserChoice.messageId && (
                     <BrowserChoices
                       options={browserChoice.options}
@@ -182,7 +196,9 @@ export function ChatMessages({
                     ? "Resposta interrompida · não será enviada no próximo contexto"
                     : message.model === BROWSER_TOOL_MODEL
                       ? "Navegação interrompida ou com falha"
-                      : "Envio falhou · pergunta preservada"}
+                      : message.model === COMMAND_TOOL_MODEL
+                        ? "Comando interrompido ou com falha"
+                        : "Envio falhou · pergunta preservada"}
                 </div>
               )}
               {message.role === "assistant" && message.metrics && (

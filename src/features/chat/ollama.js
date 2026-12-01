@@ -1,3 +1,4 @@
+import { COMMAND_TOOL_MODEL } from "../commands/commandIntent.js";
 import { webSourcesMarkdown, withoutWebSources } from "../web-search/webSearch.js";
 import { BROWSER_TOOL_MODEL } from "../browser/browserIntent.js";
 import { LOCAL_TOOL_MODEL } from "../files/localTools.js";
@@ -45,7 +46,8 @@ export function isModelInstalled(models, requestedModel) {
 
 /** @param {readonly StoredMessage[]} messages @returns {OllamaMessage[]} */
 export function toChatContext(messages) {
-  const isTool = (message) => [LOCAL_TOOL_MODEL, BROWSER_TOOL_MODEL].includes(message.model);
+  const isTool = (message) =>
+    [LOCAL_TOOL_MODEL, BROWSER_TOOL_MODEL, COMMAND_TOOL_MODEL].includes(message.model);
   const localRequests = new Set(
     messages
       .filter(isTool)

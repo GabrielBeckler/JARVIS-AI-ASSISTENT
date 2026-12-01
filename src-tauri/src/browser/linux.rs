@@ -11,9 +11,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::{CANCELLED, DesktopApplication, DesktopLaunch};
 
-pub(super) const FLATPAK_SCOPES: [&str; 2] = ["--user", "--system"];
+pub(crate) const FLATPAK_SCOPES: [&str; 2] = ["--user", "--system"];
 
-pub(super) fn program(name: &str) -> Option<PathBuf> {
+pub(crate) fn program(name: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .filter(|path| path.is_absolute())
         .map(|path| path.join(name))
@@ -23,7 +23,7 @@ pub(super) fn program(name: &str) -> Option<PathBuf> {
         })
 }
 
-pub(super) fn flatpak_installed(flatpak: &Path, scope: &str, app: &str) -> bool {
+pub(crate) fn flatpak_installed(flatpak: &Path, scope: &str, app: &str) -> bool {
     Command::new(flatpak)
         .args(["info", scope, app])
         .stdin(Stdio::null())
@@ -33,7 +33,7 @@ pub(super) fn flatpak_installed(flatpak: &Path, scope: &str, app: &str) -> bool 
         .is_ok_and(|status| status.success())
 }
 
-pub(super) fn launch(
+pub(crate) fn launch(
     mut command: Command,
     cancellation: &CancellationToken,
     error: &'static str,
@@ -46,7 +46,13 @@ pub(super) fn launch(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| error)?;
+        .map_err(|cause| {
+            if cause.kind() == std::io::ErrorKind::PermissionDenied {
+                "Permissão negada ao tentar iniciar o programa."
+            } else {
+                error
+            }
+        })?;
     // A remote invocation normally exits quickly. A new desktop process can outlive J.
     let deadline = Instant::now() + Duration::from_millis(500);
     loop {
@@ -64,12 +70,13 @@ pub(super) fn launch(
     }
 }
 
-fn application_command(
+pub(crate) fn application_command(
     application: DesktopApplication,
     find: impl Fn(&str) -> Option<PathBuf>,
 ) -> Option<Command> {
     let (executable, app_id) = match application {
         DesktopApplication::Spotify => ("spotify", "com.spotify.Client"),
+        DesktopApplication::VsCode => ("code", "com.visualstudio.code"),
     };
     if let Some(native) = find(executable) {
         return Some(Command::new(native));
@@ -83,7 +90,7 @@ fn application_command(
     Some(command)
 }
 
-pub(super) fn open_application(
+pub(crate) fn open_application(
     application: DesktopApplication,
     cancellation: &CancellationToken,
 ) -> Result<DesktopLaunch, String> {
@@ -96,7 +103,10 @@ pub(super) fn open_application(
     launch(
         command,
         cancellation,
-        "Não consegui iniciar o aplicativo Spotify.",
+        match application {
+            DesktopApplication::Spotify => "Não consegui iniciar o aplicativo Spotify.",
+            DesktopApplication::VsCode => "Não consegui iniciar o Visual Studio Code.",
+        },
     )?;
     Ok(DesktopLaunch::Launched)
 }

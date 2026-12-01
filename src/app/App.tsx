@@ -6,7 +6,11 @@ import {
   browserChoiceFor,
   browserRequestFor,
 } from "../features/browser/browserIntent.js";
-import { runBrowserRequest, type BrowserChoice } from "../features/browser/browserService.js";
+import {
+  runBrowserRequest,
+  type BrowserChoice,
+  type BrowserOption,
+} from "../features/browser/browserService.js";
 import { ChatComposer } from "../features/chat/ChatComposer";
 import { ChatMessages, type CopyFeedback, type StreamState } from "../features/chat/ChatMessages";
 import { ConversationDialog } from "../features/chat/ConversationDialog";
@@ -70,6 +74,20 @@ import {
   type LocalList,
   type LocalOutput,
 } from "../features/files/localTools.js";
+import { CommandSettings } from "../features/commands/CommandSettings";
+import {
+  COMMAND_TOOL_MODEL,
+  commandDecision,
+  matchCustomCommand,
+  type CommandRoute,
+} from "../features/commands/commandIntent.js";
+import {
+  commandError,
+  runCustomRoute,
+  useCustomCommands,
+  type CommandChoice,
+  type CustomCommand,
+} from "../features/commands/commandsService";
 import { getSystemSnapshot } from "../features/system/systemMonitor";
 import { useLocalVoice } from "../features/voice/useLocalVoice";
 import { useVoiceConversation, type SpokenRequest } from "../features/voice/useVoiceConversation";
@@ -159,6 +177,10 @@ function App() {
   >({});
   const [localChoices, setLocalChoices] = useState<Record<string, LocalChoice>>({});
   const [browserChoices, setBrowserChoices] = useState<Record<string, BrowserChoice>>({});
+  const customCommands = useCustomCommands();
+  const [commandChoice, setCommandChoice] = useState<
+    (CommandChoice & { conversationId: string }) | null
+  >(null);
   const [localOutputs, setLocalOutputs] = useState<Record<string, LocalOutput>>({});
   const [errorsByConversation, setErrorsByConversation] = useState<Record<string, string>>({});
   const [copyFeedbackByKey, setCopyFeedbackByKey] = useState<Record<string, CopyFeedback>>({});
@@ -166,7 +188,7 @@ function App() {
   const [clockNow, setClockNow] = useState(0);
   const [statusError, setStatusError] = useState("");
   const activeRequestsRef = useRef(new Map<string, string>());
-  const browserRequests = useRef(new Map<string, string>());
+  const actionRequests = useRef(new Map<string, string>());
   const requestTextRef = useRef(new Map<string, string>());
   const firstContentVisibleRef = useRef(new Map<string, number>());
   const preserveLegacyCopyRef = useRef(false);
@@ -194,8 +216,17 @@ function App() {
     browserChoices[active.id]?.messageId === active.messages[active.messages.length - 1]?.id
       ? browserChoices[active.id]
       : undefined;
+  const pendingCustomChoice =
+    commandChoice?.conversationId === active.id &&
+    commandChoice.messageId === active.messages[active.messages.length - 1]?.id
+      ? commandChoice
+      : null;
+  const draftCommand =
+    matchCustomCommand(draft, customCommands.list, dictatedDrafts.current.has(active.id)) ||
+    (pendingCustomChoice && commandDecision(draft, pendingCustomChoice.commands.length));
   const draftBrowserIntent = browserRequestFor(draft);
   const draftSendsWebQuery =
+    !draftCommand &&
     !draftBrowserIntent &&
     !localRequestFor(draft) &&
     Boolean(planChatRequest(draft, active.messages).webQuery);
@@ -741,9 +772,10 @@ function App() {
     localSelection?: { messageId: string; path: string },
     spoken?: SpokenRequest,
     browserSelection?: { messageId: string; index: number },
+    commandSelection?: { messageId: string; index: number | null },
   ) => {
     event?.preventDefault();
-    if (chatStoreStatus === "checking") return;
+    if (chatStoreStatus === "checking" || customCommands.loading) return;
     const conversation = active;
     if (activeRequestsRef.current.has(conversation.id)) return;
     const retrying = retryMessageId
@@ -756,34 +788,87 @@ function App() {
       : undefined;
     if (retryMessageId && !retrying) return;
     if (browserSelection && browserSelection.messageId !== pendingBrowserChoice?.messageId) return;
-    const content = browserSelection
-      ? ""
-      : (spoken?.content ?? localSelection?.path ?? retrying?.content ?? draft);
+    if (commandSelection && commandSelection.messageId !== pendingCustomChoice?.messageId) return;
+    const content =
+      browserSelection || commandSelection
+        ? ""
+        : (spoken?.content ?? localSelection?.path ?? retrying?.content ?? draft);
     const optionIndex =
       browserSelection?.index ??
-      (!retrying && !localSelection && pendingBrowserChoice
+      (!retrying && !localSelection && !commandSelection && pendingBrowserChoice
         ? browserChoiceFor(content, pendingBrowserChoice.options.length)
         : null);
     const browserOption =
       optionIndex === null ? undefined : pendingBrowserChoice?.options[optionIndex];
     if (browserSelection && !browserOption) return;
-    if (!content.trim() && !browserOption) return;
+    if (!content.trim() && !browserOption && !commandSelection) return;
     const selectedBrowserTarget = browserOption?.target ?? retrying?.selectedBrowserTarget;
-    const browserRequest = localSelection
-      ? null
-      : (selectedBrowserTarget ??
-        browserRequestFor(content) ??
-        (retrying?.model === BROWSER_TOOL_MODEL
-          ? {
-              kind: "clarify" as const,
-              message: "Informe novamente o que você quer abrir ou pesquisar.",
-            }
-          : null));
-    const storedContent = browserSelection && browserOption ? browserOption.title : content;
+    let customRequest: CommandRoute | null = null;
+    let confirmedCommand: CustomCommand | undefined;
+    if (
+      !localSelection &&
+      !browserSelection &&
+      !selectedBrowserTarget &&
+      retrying?.model !== BROWSER_TOOL_MODEL
+    ) {
+      const decision =
+        pendingCustomChoice && !retrying
+          ? commandSelection
+            ? commandSelection.index === null
+              ? { kind: "cancel" as const }
+              : { kind: "select" as const, index: commandSelection.index }
+            : commandDecision(content, pendingCustomChoice.commands.length)
+          : null;
+      if (pendingCustomChoice && decision) {
+        if (decision.kind === "cancel") {
+          customRequest = { kind: "notice", message: "Comando cancelado." };
+        } else if (decision.kind === "choose") {
+          customRequest = {
+            kind: "offer",
+            commands: pendingCustomChoice.commands,
+            uncertain: false,
+          };
+        } else {
+          confirmedCommand = pendingCustomChoice.commands[decision.index];
+          if (!confirmedCommand) return;
+          customRequest = { kind: "run", command: confirmedCommand, confirmed: true };
+        }
+      } else {
+        const fromVoice =
+          Boolean(spoken) ||
+          dictatedDrafts.current.has(conversation.id) ||
+          Boolean(retrying?.id && dictatedQuestions.current.has(retrying.id));
+        customRequest = matchCustomCommand(content, customCommands.list, fromVoice);
+        if (!customRequest && retrying?.model === COMMAND_TOOL_MODEL) {
+          customRequest = {
+            kind: "notice",
+            message: "Repita a frase de ativação para selecionar novamente o comando.",
+          };
+        }
+      }
+    }
+    const browserRequest =
+      localSelection || customRequest
+        ? null
+        : (selectedBrowserTarget ??
+          browserRequestFor(content) ??
+          (retrying?.model === BROWSER_TOOL_MODEL
+            ? {
+                kind: "clarify" as const,
+                message: "Informe novamente o que você quer abrir ou pesquisar.",
+              }
+            : null));
+    const storedContent = commandSelection
+      ? confirmedCommand
+        ? `Confirmar ${confirmedCommand.name}`
+        : "Cancelar comando"
+      : browserSelection && browserOption
+        ? browserOption.title
+        : content;
     const prompt = content.trim();
     const choiceId = localSelection?.messageId ?? pendingLocalMessage?.id;
     const choice = choiceId ? localChoices[choiceId] : undefined;
-    const parsed = browserRequest ? null : localRequestFor(prompt, choice?.intent);
+    const parsed = browserRequest || customRequest ? null : localRequestFor(prompt, choice?.intent);
     const choicePath =
       localSelection?.path ??
       (parsed?.intent === choice?.intent ? parsed?.selectedPath : undefined);
@@ -800,7 +885,10 @@ function App() {
       Boolean(spoken) ||
       (retrying
         ? Boolean(retrying.id && dictatedQuestions.current.has(retrying.id))
-        : !localSelection && !browserSelection && dictatedDrafts.current.delete(conversation.id));
+        : !localSelection &&
+          !browserSelection &&
+          !commandSelection &&
+          dictatedDrafts.current.delete(conversation.id));
     if (activeId !== conversation.id) setActiveId(conversation.id);
 
     const requestContext = createRequestContext(
@@ -812,12 +900,15 @@ function App() {
     const history = retrying
       ? conversation.messages.slice(0, conversation.messages.indexOf(retrying))
       : conversation.messages;
-    const plan = localIntent || browserRequest ? null : planChatRequest(prompt, history);
-    const toolModel = browserRequest
-      ? BROWSER_TOOL_MODEL
-      : localIntent
-        ? LOCAL_TOOL_MODEL
-        : requestedModel;
+    const plan =
+      localIntent || browserRequest || customRequest ? null : planChatRequest(prompt, history);
+    const toolModel = customRequest
+      ? COMMAND_TOOL_MODEL
+      : browserRequest
+        ? BROWSER_TOOL_MODEL
+        : localIntent
+          ? LOCAL_TOOL_MODEL
+          : requestedModel;
     const isCurrent = () => isCurrentRequest(activeRequestsRef.current, conversationId, requestId);
     const now = Date.now();
     const startedAt = performance.now();
@@ -838,8 +929,9 @@ function App() {
     if (readAnswer) dictatedQuestions.current.add(userMessage.id!);
     let answer = "";
 
-    if (!localIntent && !browserRequest) statusCheckRef.current += 1;
-    if (browserRequest) browserRequests.current.set(conversationId, requestId);
+    if (!localIntent && !browserRequest && !customRequest) statusCheckRef.current += 1;
+    if (browserRequest || customRequest) actionRequests.current.set(conversationId, requestId);
+    if (pendingCustomChoice) setCommandChoice(null);
     setRequestState(conversationId, requestId);
     if (pendingBrowserChoice) {
       setBrowserChoices((items) => {
@@ -860,6 +952,7 @@ function App() {
         inspect_path: "Verificando caminho",
       }[localIntent.action];
     const phase =
+      (customRequest && "Verificando comando") ||
       (browserRequest &&
         (browserRequest.kind === "youtube" ? "Buscando no YouTube" : "Preparando navegação")) ||
       localStatus ||
@@ -899,7 +992,7 @@ function App() {
       delete next[conversationId];
       return next;
     });
-    if (!retrying && !localSelection && !browserSelection && !spoken)
+    if (!retrying && !localSelection && !browserSelection && !commandSelection && !spoken)
       setDraftsByConversation((drafts) => setConversationDraft(drafts, conversationId, ""));
     setConversations((items) =>
       (items.length ? items : [conversation]).map((item) => {
@@ -912,7 +1005,11 @@ function App() {
           title: resolveConversationTitle(
             item.messages.length === 0 && item.title === "Nova conversa" ? undefined : item.title,
             item.messages,
-            browserRequest ? "Navegação no Firefox" : prompt,
+            customRequest
+              ? "Comandos personalizados"
+              : browserRequest
+                ? "Navegação no Firefox"
+                : prompt,
           ),
           updatedAt: now,
           messages,
@@ -921,19 +1018,19 @@ function App() {
     );
 
     try {
-      if (browserRequest) {
-        const result = await runBrowserRequest(browserRequest, requestId, isCurrent).catch(
-          (error: unknown) => ({
-            message:
-              typeof error === "string"
-                ? error
-                : error instanceof Error
-                  ? error.message
-                  : "Falha ao preparar a navegação.",
-            options: undefined,
-            failed: true as const,
-          }),
-        );
+      if (browserRequest || customRequest) {
+        const operation = customRequest
+          ? runCustomRoute(customRequest, requestId, isCurrent)
+          : runBrowserRequest(browserRequest!, requestId, isCurrent);
+        const result: {
+          message: string;
+          options?: BrowserOption[];
+          commands?: CustomCommand[];
+          failed?: boolean;
+        } | null = await operation.catch((error: unknown) => ({
+          message: commandError(error),
+          failed: true,
+        }));
         if (!result || !isCurrent()) return;
         const assistantMessageId = crypto.randomUUID();
         const completedAt = Date.now();
@@ -945,7 +1042,7 @@ function App() {
             id: assistantMessageId,
             role: "assistant",
             content: result.message,
-            model: BROWSER_TOOL_MODEL,
+            model: toolModel,
             createdAt: completedAt,
             requestId,
             delivery: "sent",
@@ -953,6 +1050,13 @@ function App() {
             item.id === conversationId ? { ...item, updatedAt: completedAt } : item,
           );
         });
+        if (result.commands?.length) {
+          setCommandChoice({
+            conversationId,
+            messageId: assistantMessageId,
+            commands: result.commands,
+          });
+        }
         if (result.options?.length) {
           const options = result.options;
           setBrowserChoices((items) => ({
@@ -1227,8 +1331,8 @@ function App() {
       });
     } finally {
       requestTextRef.current.delete(requestId);
-      if (browserRequests.current.get(conversationId) === requestId)
-        browserRequests.current.delete(conversationId);
+      if (actionRequests.current.get(conversationId) === requestId)
+        actionRequests.current.delete(conversationId);
       if (isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) {
         setRequestState(conversationId, null);
         setStreamingByConversation((items) => {
@@ -1244,8 +1348,8 @@ function App() {
   const cancelGeneration = (conversationId: string, requestId: string) => {
     if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
     voice.stopReply(requestId);
-    const browserRequest = browserRequests.current.get(conversationId) === requestId;
-    if (browserRequest) browserRequests.current.delete(conversationId);
+    const actionRequest = actionRequests.current.get(conversationId) === requestId;
+    if (actionRequest) actionRequests.current.delete(conversationId);
     const stream = streamingByConversation[conversationId];
     const partial = requestTextRef.current.get(requestId) ?? stream?.content;
     requestTextRef.current.delete(requestId);
@@ -1259,8 +1363,8 @@ function App() {
     });
     setErrorsByConversation((items) => ({
       ...items,
-      [conversationId]: browserRequest
-        ? "Pedido de navegação interrompido. Ações já encaminhadas ao Firefox podem aparecer no navegador."
+      [conversationId]: actionRequest
+        ? "Pedido interrompido. Uma ação já encaminhada pode aparecer no aplicativo de destino."
         : partial
           ? "Geração cancelada. O trecho parcial foi preservado como incompleto e não será enviado ao modelo."
           : "Geração cancelada antes do primeiro trecho de texto.",
@@ -1297,14 +1401,15 @@ function App() {
   };
 
   useLayoutEffect(() => {
-    for (const [conversationId, requestId] of browserRequests.current) {
+    setCommandChoice((current) => (current?.conversationId === active.id ? current : null));
+    for (const [conversationId, requestId] of actionRequests.current) {
       if (conversationId !== active.id) cancelGeneration(conversationId, requestId);
     }
   }, [active.id]);
 
   const voiceConversation = useVoiceConversation({
     conversationId: active.id,
-    restoring: chatStoreStatus === "checking",
+    restoring: chatStoreStatus === "checking" || customCommands.loading,
     sending: Boolean(activeRequestId),
     voice,
     wake,
@@ -1314,6 +1419,7 @@ function App() {
       if (
         active.id !== request.conversationId ||
         chatStoreStatus === "checking" ||
+        customCommands.loading ||
         activeRequestsRef.current.has(active.id)
       )
         return false;
@@ -1473,6 +1579,13 @@ function App() {
               copyFeedbackByKey={copyFeedbackByKey}
               localOutputs={localOutputs}
               browserChoice={pendingBrowserChoice}
+              commandChoice={pendingCustomChoice}
+              onChooseCommand={(messageId, index) =>
+                void sendMessage(undefined, undefined, undefined, undefined, undefined, {
+                  messageId,
+                  index,
+                })
+              }
               onChooseBrowser={(messageId, index) =>
                 void sendMessage(undefined, undefined, undefined, undefined, { messageId, index })
               }
@@ -1521,13 +1634,14 @@ function App() {
             textarea={textarea}
             draft={draft}
             draftSendsWebQuery={draftSendsWebQuery}
-            draftUsesBrowser={Boolean(draftBrowserIntent)}
+            draftUsesBrowser={Boolean(draftBrowserIntent && !draftCommand)}
+            isRunningCommand={activeStream?.model === COMMAND_TOOL_MODEL}
             isNavigating={Boolean(
-              activeRequestId && browserRequests.current.get(active.id) === activeRequestId,
+              activeRequestId && actionRequests.current.get(active.id) === activeRequestId,
             )}
             isDictatedDraft={dictatedDrafts.current.has(active.id)}
             showJumpToLatest={showJumpToLatest && active.messages.length > 0}
-            isRestoring={chatStoreStatus === "checking"}
+            isRestoring={chatStoreStatus === "checking" || customCommands.loading}
             isSending={Boolean(activeRequestId)}
             voice={voice}
             wake={wake}
@@ -1570,6 +1684,7 @@ function App() {
         statusClass={statusClass}
         keepAlive={keepAlive}
         wake={wake}
+        commands={<CommandSettings settings={customCommands} />}
         onPanelChange={setPanel}
         onModelChange={(value) => {
           modelRef.current = value;

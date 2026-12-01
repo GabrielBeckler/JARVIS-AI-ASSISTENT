@@ -1,5 +1,7 @@
 mod browser;
 mod chat_store;
+#[cfg(target_os = "linux")]
+mod custom_commands;
 mod essay;
 mod local_tools;
 mod ollama;
@@ -310,6 +312,8 @@ pub fn run() {
         Ok(())
     });
 
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(custom_commands::CommandStore::default());
     builder
         .manage(voice::VoiceState::default())
         .on_window_event(|window, event| {
@@ -348,6 +352,16 @@ pub fn run() {
             browser::browser_open,
             browser::browser_open_application,
             browser::browser_find_youtube,
+            #[cfg(target_os = "linux")]
+            custom_commands::custom_commands_list,
+            #[cfg(target_os = "linux")]
+            custom_commands::custom_commands_apps,
+            #[cfg(target_os = "linux")]
+            custom_commands::custom_command_save,
+            #[cfg(target_os = "linux")]
+            custom_commands::custom_command_delete,
+            #[cfg(target_os = "linux")]
+            custom_commands::custom_command_run,
             ollama_chat,
             ollama_cancel_chat,
             export_markdown_dialog,
