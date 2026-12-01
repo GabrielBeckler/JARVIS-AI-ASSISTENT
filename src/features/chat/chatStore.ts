@@ -11,7 +11,7 @@ export type ChatStoreInit = {
 let writes = Promise.resolve();
 let databaseUrl: Promise<string> | undefined;
 
-async function ensureDatabase(): Promise<string> {
+export async function ensureDatabase(): Promise<string> {
   if (!databaseUrl) {
     databaseUrl = invoke<string>("chat_store_database_url")
       .then(async (url) => {
@@ -31,15 +31,18 @@ export async function initializeChatStore(legacyJson: string | null): Promise<Ch
   return invoke<ChatStoreInit>("initialize_chat_store", { databaseUrl: url, legacyJson });
 }
 
-export function persistChatStore(conversations: StoredConversation[]): Promise<void> {
-  const snapshot = JSON.parse(JSON.stringify(conversations)) as StoredConversation[];
-  const save = async () => {
-    const url = await ensureDatabase();
-    await invoke<void>("save_chat_store", { databaseUrl: url, conversations: snapshot });
-  };
+export function queueChatStoreWrite(save: () => Promise<void>): Promise<void> {
   const pending = writes.then(save, save);
   writes = pending;
   return pending;
+}
+
+export function persistChatStore(conversations: StoredConversation[]): Promise<void> {
+  const snapshot = JSON.parse(JSON.stringify(conversations)) as StoredConversation[];
+  return queueChatStoreWrite(async () => {
+    const url = await ensureDatabase();
+    await invoke<void>("save_chat_store", { databaseUrl: url, conversations: snapshot });
+  });
 }
 
 export async function exportMarkdownFile(suggestedName: string, content: string): Promise<boolean> {

@@ -80,7 +80,7 @@ pub struct LocalToolResult {
 }
 
 impl LocalToolResult {
-    fn new(action: &str, status: &str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(action: &str, status: &str, message: impl Into<String>) -> Self {
         Self {
             action: action.into(),
             status: status.into(),
@@ -899,7 +899,7 @@ fn list_downloads(request: &LocalToolRequest) -> LocalToolResult {
     )
 }
 
-fn read_file_at(path: &Path) -> LocalToolResult {
+pub(crate) fn read_file_at(path: &Path) -> LocalToolResult {
     let mut bytes = Vec::new();
     if let Err(error) = fs::File::open(path).and_then(|file| {
         file.take((MAX_READ_BYTES + 1) as u64)
@@ -1084,7 +1084,7 @@ fn read_file(request: &LocalToolRequest) -> LocalToolResult {
     read_file_at(Path::new(&files[0].path))
 }
 
-fn open_project_at(path: &Path) -> LocalToolResult {
+pub(crate) fn open_project_at(path: &Path) -> LocalToolResult {
     if !path.is_dir() {
         return LocalToolResult::new(
             "open_project",
@@ -1388,10 +1388,18 @@ fn open_local_item(request: &LocalToolRequest) -> LocalToolResult {
         };
         PathBuf::from(candidate.path)
     };
+    open_known_item(request.action, &path, request.target_kind)
+}
+
+pub(crate) fn open_known_item(
+    action: LocalAction,
+    path: &Path,
+    kind: Option<TargetKind>,
+) -> LocalToolResult {
     open_item_at(
-        request.action,
-        &path,
-        request.target_kind,
+        action,
+        path,
+        kind,
         |path| open_default(OsStr::new("gio"), path),
         reveal_with_file_manager,
     )

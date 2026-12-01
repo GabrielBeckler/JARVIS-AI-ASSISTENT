@@ -1,0 +1,492 @@
+.chat-view[hidden] {
+  display: none;
+}
+
+.nav-item[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.projects-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(16px, 3vw, 36px) clamp(14px, 2.5vw, 32px);
+  overflow-wrap: anywhere;
+}
+
+.projects-content {
+  display: grid;
+  max-width: 920px;
+  margin: 0 auto;
+  gap: 22px;
+}
+
+.projects-heading,
+.project-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.projects-heading h1 {
+  margin: 0;
+  color: var(--text-strong, var(--text));
+  font-size: clamp(24px, 3vw, 34px);
+  line-height: 1.15;
+}
+
+.projects-heading h1:focus {
+  outline: none;
+}
+
+.projects-heading p,
+.project-muted {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.project-back,
+.project-card h2 button,
+.project-conversations li button {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.project-back {
+  margin-bottom: 10px;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.project-primary,
+.project-options summary {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.project-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #011d16;
+  font-weight: 650;
+}
+
+.project-primary:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.projects-page button:disabled,
+.project-editor button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.projects-page :is(button, summary, input, pre):focus-visible,
+.chat-project :is(button, select):focus-visible,
+.project-editor :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.project-search,
+.project-filter-buttons {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--muted);
+}
+
+.project-search {
+  flex: 1 1 180px;
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.project-search:focus-within {
+  border-color: var(--accent);
+}
+
+.project-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 37px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+
+.project-search input::placeholder {
+  color: var(--muted);
+}
+
+.project-filter-buttons {
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+}
+
+.project-filter-buttons button,
+.project-favorites button,
+.project-options fieldset button {
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.project-filter-buttons button[aria-pressed="true"],
+.project-filter-buttons button:hover,
+.project-favorites button:hover,
+.project-options fieldset button:hover {
+  background: var(--panel-hover);
+  color: var(--accent);
+}
+
+.project-favorites h2,
+.project-details h2,
+.project-empty-state h2 {
+  margin: 0 0 9px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.project-favorites ul,
+.project-list,
+.project-tags,
+.project-conversations ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-favorites ul,
+.project-tags,
+.project-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-favorites button {
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+}
+
+.project-favorites button span,
+.project-badges {
+  color: var(--warning);
+}
+
+.project-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.project-card,
+.project-empty-state,
+.project-readme,
+.project-conversations {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--panel);
+}
+
+.project-card {
+  display: grid;
+  gap: 12px;
+}
+
+.project-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-symbol {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--panel-raised);
+  color: var(--accent);
+}
+
+.project-card h2 {
+  flex: 1 1 90px;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+}
+
+.project-card h2 button:hover,
+.project-conversations li button:hover {
+  color: var(--accent);
+}
+
+.project-card p,
+.project-description,
+.project-empty-state p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.project-tags li,
+.project-badges span {
+  border-radius: 4px;
+  background: var(--panel-raised);
+  font-size: 11px;
+}
+
+.project-tags li,
+.project-badges > span {
+  padding: 3px 6px;
+}
+
+.project-tags li[data-category] {
+  color: var(--accent);
+}
+
+.project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.project-actions .outline-action,
+.project-path-field .outline-action,
+.project-empty-state .outline-action,
+.chat-project .outline-action {
+  width: auto;
+  margin: 0;
+}
+
+.project-actions .outline-action {
+  min-height: 34px;
+  padding: 7px 10px;
+}
+
+.project-options summary {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.project-options summary:hover {
+  border-color: var(--accent);
+}
+
+.project-options summary::-webkit-details-marker {
+  display: none;
+}
+
+.project-options fieldset {
+  display: grid;
+  padding: 5px;
+  margin: 4px 0 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.project-options fieldset button {
+  text-align: left;
+}
+
+.project-options fieldset .project-danger,
+.project-error,
+.project-empty-state .project-error {
+  color: var(--danger);
+}
+
+.project-empty-state {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+  padding: 22px 16px;
+}
+
+.project-empty-state svg {
+  color: var(--muted);
+}
+
+.project-details {
+  display: grid;
+  gap: 12px;
+}
+
+.project-details dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0;
+  gap: 8px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.project-details dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+}
+
+.project-path-field code,
+.project-details dd code,
+.project-readme pre {
+  font-family: var(--font-code);
+  overflow-wrap: anywhere;
+}
+
+.project-readme pre {
+  max-height: 360px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border-radius: 5px;
+  background: var(--canvas);
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+.project-conversations li button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 0;
+  font-size: 13px;
+}
+
+.project-conversations li svg,
+.project-actions svg {
+  flex: 0 0 auto;
+}
+
+.project-error,
+.project-notice {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.project-error {
+  color: var(--danger);
+}
+
+.project-notice {
+  color: var(--accent);
+}
+
+.project-editor {
+  display: grid;
+  gap: 9px;
+}
+
+.project-editor :is(input, textarea) {
+  display: block;
+  margin-top: 4px;
+}
+
+.project-editor textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--text);
+  font: inherit;
+}
+
+.project-path-field {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.project-path-field code {
+  color: var(--muted);
+}
+
+.chat-project,
+.chat-project label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.chat-project {
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--panel-raised);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chat-project select {
+  min-width: 0;
+  max-width: min(100%, 28ch);
+  padding: 5px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.chat-project .outline-action {
+  padding: 5px 7px;
+}
+
+.chat-project .project-error {
+  flex: 1 0 100%;
+}
+
+.dashboard-project-info {
+  display: grid;
+  justify-items: start;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-project-info p {
+  margin: 0;
+  color: var(--muted);
+}

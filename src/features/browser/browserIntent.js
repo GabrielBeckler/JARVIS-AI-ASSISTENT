@@ -178,11 +178,11 @@ export function browserRequestFor(content) {
   return parseCommand(content.slice(boundary.index + boundary[0].length), true);
 }
 
-/** @param {string} content @param {number} count */
-export function browserChoiceFor(content, count) {
+/** @param {string} content @param {number} count @param {boolean} [acceptConfirmation] */
+export function browserChoiceFor(content, count, acceptConfirmation = true) {
   const text = stripPrefix(content).replace(commandPunctuation, "").trim();
   if (
-    count === 1 &&
+    acceptConfirmation && count === 1 &&
     /^(?:sim|pode abrir|(?:sim[, ]+)?(?:abra|abre|abrir)\s+(?:o site|a pesquisa|os resultados))$/iu.test(
       text,
     )

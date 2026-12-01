@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Icon } from "../components/Icon";
 import {
@@ -92,6 +92,10 @@ import { getSystemSnapshot } from "../features/system/systemMonitor";
 import { useLocalVoice } from "../features/voice/useLocalVoice";
 import { useVoiceConversation, type SpokenRequest } from "../features/voice/useVoiceConversation";
 import { useWakeWord } from "../features/voice/useWakeWord";
+import { ProjectChatLink } from "../features/projects/ProjectChatLink";
+import { projectRequestFor } from "../features/projects/projectIntent.js";
+import { runProjectAction, type ProjectAction } from "../features/projects/projectsService";
+import { useProjects } from "../features/projects/useProjects";
 import { appendWebSources } from "../features/web-search/webSearch.js";
 import {
   cancelOllamaChat,
@@ -104,12 +108,20 @@ import { WorkspaceDashboard, type ModelStatus, type ServiceStatus } from "./Work
 import type { DashboardTab } from "./dashboardTabs.js";
 import { useWorkspaceLayout } from "./useWorkspaceLayout";
 import "./App.css";
+import "../features/projects/ProjectsPage.css";
+
+const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage"));
 
 type Message = StoredMessage;
 type Conversation = StoredConversation;
 type ChatStoreStatus = "checking" | "ready" | "failed";
 type RenameDialogState = { conversationId: string; value: string };
-type LocalChoice = { intent: LocalIntent; entries: LocalEntry[]; list?: LocalList };
+type LocalChoice = {
+  intent: LocalIntent;
+  entries: LocalEntry[];
+  list?: LocalList;
+  projectOptions?: { action: ProjectAction; byPath: Record<string, number> };
+};
 
 const ollamaBaseUrl = (import.meta.env.VITE_OLLAMA_BASE_URL || "http://127.0.0.1:11434").replace(
   /\/+$/,
@@ -163,6 +175,9 @@ function App() {
     }
   });
   const [panel, setPanel] = useState<DashboardTab>("system");
+  const [view, setView] = useState<"chat" | "projects">("chat");
+  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
+  const projects = useProjects(chatStoreStatus !== "checking");
   const [serviceStatus, setServiceStatus] = useState<ServiceStatus>("checking");
   const [modelStatus, setModelStatus] = useState<ModelStatus>("checking");
   const [model, setModel] = useState(defaultModel);
@@ -178,6 +193,8 @@ function App() {
   const [localChoices, setLocalChoices] = useState<Record<string, LocalChoice>>({});
   const [browserChoices, setBrowserChoices] = useState<Record<string, BrowserChoice>>({});
   const customCommands = useCustomCommands();
+  const restoring =
+    chatStoreStatus === "checking" || projects.status === "loading" || customCommands.loading;
   const [commandChoice, setCommandChoice] = useState<
     (CommandChoice & { conversationId: string }) | null
   >(null);
@@ -205,6 +222,11 @@ function App() {
     conversations.find((conversation) => conversation.id === activeId) ??
     conversations[0] ??
     starter;
+  const activeProject = projects.projects.find((project) => project.id === projects.links[active.id]);
+  const selectedProject = projects.projects.find((project) => project.id === selectedProjectId);
+  const workspaceTitle = view === "projects"
+    ? "Projetos"
+    : active.messages.length ? (active.title ?? "Conversa sem título") : "Nova conversa";
   const draft = getConversationDraft(draftsByConversation, active.id);
   const dictatedDrafts = useRef(new Set<string>());
   const dictatedQuestions = useRef(new Set<string>());
@@ -224,9 +246,11 @@ function App() {
   const draftCommand =
     matchCustomCommand(draft, customCommands.list, dictatedDrafts.current.has(active.id)) ||
     (pendingCustomChoice && commandDecision(draft, pendingCustomChoice.commands.length));
-  const draftBrowserIntent = browserRequestFor(draft);
+  const draftProjectIntent = projectRequestFor(draft, projects.projects, activeProject?.id);
+  const draftBrowserIntent = draftProjectIntent ? null : browserRequestFor(draft);
   const draftSendsWebQuery =
     !draftCommand &&
+    !draftProjectIntent &&
     !draftBrowserIntent &&
     !localRequestFor(draft) &&
     Boolean(planChatRequest(draft, active.messages).webQuery);
@@ -292,7 +316,7 @@ function App() {
             `Histórico antigo mantido no navegador; importação ignorada: ${result.warning ?? "formato inválido"}.`,
           );
         } else {
-          setConversations(result.conversations);
+          setConversations(result.conversations.length ? result.conversations : [starter]);
           setActiveId((currentId) =>
             result.conversations.some((conversation) => conversation.id === currentId)
               ? currentId
@@ -376,11 +400,12 @@ function App() {
   );
 
   useLayoutEffect(() => {
+    if (view !== "chat") return;
     const list = messageListRef.current;
     if (!list) return;
     list.scrollTop = restoreScrollTop(list, scrollPositionsRef.current.get(active.id));
     syncScrollPosition(active.id, list);
-  }, [activeId, active.messages.length, activeStream?.content, syncScrollPosition]);
+  }, [view, activeId, active.messages.length, activeStream?.content, syncScrollPosition]);
 
   useLayoutEffect(() => {
     if (!focusNewConversationRef.current) return;
@@ -398,18 +423,19 @@ function App() {
 
   useEffect(() => {
     const list = messageListRef.current;
-    if (!list || !active.messages.length || typeof ResizeObserver === "undefined") return;
+    if (view !== "chat" || !list || !active.messages.length || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
+      if (!list.clientHeight) return;
       list.scrollTop = restoreScrollTop(list, scrollPositionsRef.current.get(active.id));
       syncScrollPosition(active.id, list);
     });
     observer.observe(list);
     return () => observer.disconnect();
-  }, [active.id, active.messages.length > 0, syncScrollPosition]);
+  }, [view, active.id, active.messages.length > 0, syncScrollPosition]);
 
   const rememberMessageScroll = () => {
     const list = messageListRef.current;
-    if (list) syncScrollPosition(active.id, list);
+    if (view === "chat" && list?.clientHeight) syncScrollPosition(active.id, list);
   };
 
   const jumpToLatest = () => {
@@ -436,8 +462,8 @@ function App() {
   }, []);
 
   useLayoutEffect(() => {
-    resizeComposerTextarea();
-  }, [draft, resizeComposerTextarea]);
+    if (view === "chat") resizeComposerTextarea();
+  }, [draft, view, resizeComposerTextarea]);
 
   useEffect(() => {
     const field = textarea.current;
@@ -505,6 +531,7 @@ function App() {
   const newConversation = useCallback(() => {
     if (chatStoreStatus === "checking") return;
     const conversation = { ...starter, id: crypto.randomUUID(), updatedAt: Date.now() };
+    setView("chat");
     focusNewConversationRef.current = true;
     setConversations((items) => [conversation, ...items]);
     setSidebarPreferences((prefs) => ({
@@ -513,6 +540,16 @@ function App() {
     }));
     setActiveId(conversation.id);
   }, [chatStoreStatus]);
+
+  function showProjects(id: number | null = null) {
+    setSelectedProjectId(id);
+    setView("projects");
+  }
+
+  function showConversation(id: string) {
+    setActiveId(id);
+    setView("chat");
+  }
 
   const setSidebarPreference = <K extends keyof SidebarPreferences>(
     key: K,
@@ -775,7 +812,7 @@ function App() {
     commandSelection?: { messageId: string; index: number | null },
   ) => {
     event?.preventDefault();
-    if (chatStoreStatus === "checking" || customCommands.loading) return;
+    if (restoring) return;
     const conversation = active;
     if (activeRequestsRef.current.has(conversation.id)) return;
     const retrying = retryMessageId
@@ -793,6 +830,15 @@ function App() {
       browserSelection || commandSelection
         ? ""
         : (spoken?.content ?? localSelection?.path ?? retrying?.content ?? draft);
+    const choiceId = localSelection?.messageId ?? pendingLocalMessage?.id;
+    const choice = choiceId ? localChoices[choiceId] : undefined;
+    const projectChoiceIndex =
+      !retrying && !localSelection && choice?.projectOptions &&
+      choiceId === conversation.messages[conversation.messages.length - 1]?.id
+        ? browserChoiceFor(content, choice.entries.length, false)
+        : null;
+    const typedProjectPath =
+      projectChoiceIndex === null ? undefined : choice?.entries[projectChoiceIndex]?.path;
     const optionIndex =
       browserSelection?.index ??
       (!retrying && !localSelection && !commandSelection && pendingBrowserChoice
@@ -847,8 +893,12 @@ function App() {
         }
       }
     }
+    const projectRoute =
+      localSelection || typedProjectPath || customRequest || selectedBrowserTarget
+        ? null
+        : projectRequestFor(content, projects.projects, activeProject?.id);
     const browserRequest =
-      localSelection || customRequest
+      localSelection || typedProjectPath || projectRoute || customRequest
         ? null
         : (selectedBrowserTarget ??
           browserRequestFor(content) ??
@@ -866,20 +916,26 @@ function App() {
         ? browserOption.title
         : content;
     const prompt = content.trim();
-    const choiceId = localSelection?.messageId ?? pendingLocalMessage?.id;
-    const choice = choiceId ? localChoices[choiceId] : undefined;
-    const parsed = browserRequest || customRequest ? null : localRequestFor(prompt, choice?.intent);
+    const parsed =
+      browserRequest || customRequest || projectRoute ? null : localRequestFor(prompt, choice?.intent);
     const choicePath =
       localSelection?.path ??
+      typedProjectPath ??
       (parsed?.intent === choice?.intent ? parsed?.selectedPath : undefined);
     const chosen = choicePath
       ? choice?.entries.find((entry) => entry.path === choicePath)
       : undefined;
     if (localSelection && (!choice || !chosen)) return;
-    const localRequest =
-      localSelection && choice
-        ? { intent: choice.intent, selectedPath: localSelection.path, reference: undefined }
-        : parsed;
+    const localRequest: ReturnType<typeof localRequestFor> =
+      (localSelection || typedProjectPath) && choice
+        ? { intent: choice.intent, selectedPath: choicePath, reference: undefined }
+        : projectRoute
+          ? {
+              intent: { action: projectRoute.action === "open_code" ? "open_project" : "read_file" },
+              selectedPath: undefined,
+              reference: undefined,
+            }
+          : parsed;
     const localIntent = localRequest?.intent;
     const readAnswer =
       Boolean(spoken) ||
@@ -890,6 +946,7 @@ function App() {
           !commandSelection &&
           dictatedDrafts.current.delete(conversation.id));
     if (activeId !== conversation.id) setActiveId(conversation.id);
+    setView("chat");
 
     const requestContext = createRequestContext(
       conversation.id,
@@ -1079,6 +1136,26 @@ function App() {
         let requestedIntent = intent;
         let listToCheck = choicePath ? choice?.list : undefined;
         let entryToOpen = chosen;
+        let projectOptions: LocalChoice["projectOptions"];
+        if (projectRoute?.choose) {
+          if (projectRoute.projects.length) {
+            result = {
+              action: intent.action,
+              status: "ambiguous",
+              message: projectRoute.message!,
+              results: projectRoute.projects.map((project) => ({
+                kind: "directory", path: project.path, label: project.name,
+              })),
+              path: null,
+              content: null,
+              truncated: false,
+            };
+            projectOptions = {
+              action: projectRoute.action,
+              byPath: Object.fromEntries(projectRoute.projects.map((project) => [project.path, project.id])),
+            };
+          } else explanation = projectRoute.message;
+        }
         if (
           choicePath &&
           !chosen &&
@@ -1136,7 +1213,14 @@ function App() {
             entryToOpen && (intent.action === "open_item" || intent.action === "reveal_item")
               ? { ...requestedIntent, targetKind: entryToOpen.kind }
               : requestedIntent;
-          result = await executeLocalTool(request, selectedPath);
+          if (projectRoute) {
+            result = await runProjectAction(projectRoute.projects[0].id, projectRoute.action);
+          } else if (choice?.projectOptions && intent === choice.intent && selectedPath) {
+            const id = choice.projectOptions.byPath[selectedPath];
+            if (id === undefined || !projects.projects.some((project) => project.id === id && project.path === selectedPath)) {
+              explanation = "O projeto ou o caminho mudou. Repita o pedido para obter as opções atuais.";
+            } else result = await runProjectAction(id, choice.projectOptions.action);
+          } else result = await executeLocalTool(request, selectedPath);
         }
         if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
         const localAnswer = result ? localResultText(result) : explanation!;
@@ -1177,7 +1261,7 @@ function App() {
             )
               delete next[choiceId];
             if (result.status === "ambiguous")
-              next[assistantMessageId] = { intent, entries: result.results, list: listToCheck };
+              next[assistantMessageId] = { intent, entries: result.results, list: listToCheck, projectOptions };
             return next;
           });
         if (readAnswer) {
@@ -1409,7 +1493,7 @@ function App() {
 
   const voiceConversation = useVoiceConversation({
     conversationId: active.id,
-    restoring: chatStoreStatus === "checking" || customCommands.loading,
+    restoring,
     sending: Boolean(activeRequestId),
     voice,
     wake,
@@ -1418,8 +1502,7 @@ function App() {
     onRequest: (request) => {
       if (
         active.id !== request.conversationId ||
-        chatStoreStatus === "checking" ||
-        customCommands.loading ||
+        restoring ||
         activeRequestsRef.current.has(active.id)
       )
         return false;
@@ -1434,6 +1517,9 @@ function App() {
       <ConversationSidebar
         conversations={conversations}
         activeId={activeId}
+        view={view}
+        projects={projects.projects}
+        projectLinks={projects.links}
         isRestoring={chatStoreStatus === "checking"}
         search={search}
         searchInput={searchInput}
@@ -1442,7 +1528,9 @@ function App() {
         conversationMenu={conversationMenu}
         onNewConversation={newConversation}
         onSearchChange={setSearch}
-        onSelectConversation={setActiveId}
+        onSelectConversation={showConversation}
+        onShowChat={() => showConversation(active.id)}
+        onShowProjects={() => showProjects()}
         onPanelChange={setPanel}
         onPreferenceChange={setSidebarPreference}
         onSortingChange={setSidebarSorting}
@@ -1478,17 +1566,7 @@ function App() {
           <div className="breadcrumbs">
             <span>Workspace</span>
             <Icon name="chevron" size={14} />
-            <strong
-              tabIndex={0}
-              title={
-                active?.messages.length ? (active.title ?? "Conversa sem título") : "Nova conversa"
-              }
-              aria-label={
-                active?.messages.length ? (active.title ?? "Conversa sem título") : "Nova conversa"
-              }
-            >
-              {active?.messages.length ? (active.title ?? "Conversa sem título") : "Nova conversa"}
-            </strong>
+            <strong tabIndex={0} title={workspaceTitle} aria-label={workspaceTitle}>{workspaceTitle}</strong>
           </div>
           <div className="topbar-actions">
             <button
@@ -1507,7 +1585,28 @@ function App() {
           </div>
         </header>
 
-        <section className={`chat-view ${active?.messages.length ? "has-messages" : ""}`}>
+        {view === "chat" && projects.status === "ready" && (
+          <ProjectChatLink
+            key={active.id}
+            active={activeProject}
+            projects={projects.projects}
+            disabled={projects.saving || chatStoreStatus !== "ready" || !conversations.some((conversation) => conversation.id === active.id)}
+            onLink={(id) => projects.link(active.id, id)}
+            onOpen={showProjects}
+          />
+        )}
+        {view === "projects" && (
+          <Suspense fallback={<p className="projects-page" role="status">Carregando projetos…</p>}>
+            <ProjectsPage
+              catalog={projects}
+              selected={selectedProject}
+              conversations={conversations}
+              onSelect={setSelectedProjectId}
+              onOpenConversation={showConversation}
+            />
+          </Suspense>
+        )}
+        <section hidden={view !== "chat"} className={`chat-view ${active?.messages.length ? "has-messages" : ""}`}>
           {!active?.messages.length ? (
             <div className="welcome-wrap">
               <div className="welcome-mark">
@@ -1641,7 +1740,7 @@ function App() {
             )}
             isDictatedDraft={dictatedDrafts.current.has(active.id)}
             showJumpToLatest={showJumpToLatest && active.messages.length > 0}
-            isRestoring={chatStoreStatus === "checking" || customCommands.loading}
+            isRestoring={restoring}
             isSending={Boolean(activeRequestId)}
             voice={voice}
             wake={wake}
@@ -1685,6 +1784,8 @@ function App() {
         keepAlive={keepAlive}
         wake={wake}
         commands={<CommandSettings settings={customCommands} />}
+        project={view === "projects" ? selectedProject : activeProject}
+        onShowProjects={showProjects}
         onPanelChange={setPanel}
         onModelChange={(value) => {
           modelRef.current = value;

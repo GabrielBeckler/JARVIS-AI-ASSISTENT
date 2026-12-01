@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Icon } from "../components/Icon";
 import { ThemedSelect } from "../components/ThemedSelect";
 import { SystemDashboard } from "../features/system/SystemDashboard";
+import type { Project } from "../features/projects/projectsService";
 import type { useWakeWord } from "../features/voice/useWakeWord";
 import { dashboardTabs, nextDashboardTab, type DashboardTab } from "./dashboardTabs.js";
 
@@ -19,6 +20,8 @@ type Props = {
   keepAlive: string;
   wake: ReturnType<typeof useWakeWord>;
   commands: ReactNode;
+  project?: Project;
+  onShowProjects: (id?: number) => void;
   onPanelChange: (panel: DashboardTab) => void;
   onModelChange: (model: string) => void;
   onKeepAliveChange: (keepAlive: string) => void;
@@ -36,6 +39,8 @@ export function WorkspaceDashboard({
   keepAlive,
   wake,
   commands,
+  project,
+  onShowProjects,
   onPanelChange,
   onModelChange,
   onKeepAliveChange,
@@ -186,12 +191,13 @@ export function WorkspaceDashboard({
           </div>
         )}
         {panel === "project" && (
-          <div className="dashboard-content project-empty" tabIndex={0} aria-label="Projetos">
-            <div className="project-empty-icon">
-              <Icon name="folder" size={22} />
-            </div>
-            <h3>Nenhum projeto selecionado</h3>
-            <p>O cadastro e o vínculo de projetos ainda estão indisponíveis.</p>
+          <div className="dashboard-content dashboard-project-info" aria-label="Projeto">
+            <span className="project-symbol"><Icon name="folder" size={18} /></span>
+            <strong>{project?.name ?? "Nenhum projeto selecionado"}</strong>
+            {project?.description && <p>{project.description}</p>}
+            <button type="button" className="outline-action" onClick={() => onShowProjects(project?.id)}>
+              {project ? "Ver detalhes" : "Gerenciar projetos"}
+            </button>
           </div>
         )}
       </div>

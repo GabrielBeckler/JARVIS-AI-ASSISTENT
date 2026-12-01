@@ -2,6 +2,7 @@ import { type Ref, useEffect, useRef, useState } from "react";
 import { Icon } from "../../components/Icon";
 import { ThemedSelect } from "../../components/ThemedSelect";
 import type { DashboardTab } from "../../app/dashboardTabs.js";
+import type { Project } from "../projects/projectsService";
 import { ConversationMenu } from "./ConversationMenu";
 import type { StoredConversation } from "./chat.js";
 import {
@@ -16,6 +17,9 @@ export type ConversationMenuState = { id: string; anchor: HTMLButtonElement };
 type Props = {
   conversations: StoredConversation[];
   activeId: string;
+  view: "chat" | "projects";
+  projects: Project[];
+  projectLinks: Record<string, number>;
   isRestoring: boolean;
   search: string;
   searchInput: Ref<HTMLInputElement>;
@@ -25,6 +29,8 @@ type Props = {
   onNewConversation: () => void;
   onSearchChange: (value: string) => void;
   onSelectConversation: (id: string) => void;
+  onShowChat: () => void;
+  onShowProjects: () => void;
   onPanelChange: (panel: DashboardTab) => void;
   onPreferenceChange: <K extends keyof SidebarPreferences>(
     key: K,
@@ -47,6 +53,9 @@ type Props = {
 export function ConversationSidebar({
   conversations,
   activeId,
+  view,
+  projects,
+  projectLinks,
   isRestoring,
   search,
   searchInput,
@@ -56,6 +65,8 @@ export function ConversationSidebar({
   onNewConversation,
   onSearchChange,
   onSelectConversation,
+  onShowChat,
+  onShowProjects,
   onPanelChange,
   onPreferenceChange,
   onSortingChange,
@@ -96,7 +107,11 @@ export function ConversationSidebar({
     locked: [],
   };
   const filtered = filterCategories[sidebarPreferences.filter];
-  const sections: Array<[string, StoredConversation[]]> =
+  const groupedProjects = projects.flatMap((project): Array<[string, StoredConversation[], string]> => {
+    const linked = recent.filter((conversation) => projectLinks[conversation.id] === project.id);
+    return linked.length ? [[project.name, linked, `project-${project.id}`]] : [];
+  });
+  const sections: Array<[string, StoredConversation[], string?]> =
     sidebarPreferences.filter === "locked"
       ? [["TRANCADAS", []]]
       : sidebarPreferences.filter === "pinned"
@@ -106,7 +121,8 @@ export function ConversationSidebar({
           : sidebarPreferences.organization === "project"
             ? [
                 ["FIXADAS", pinnedConversations],
-                ["SEM PROJETO", recent],
+                ...groupedProjects,
+                ["SEM PROJETO", recent.filter((item) => !projectLinks[item.id])],
                 ["ARQUIVADAS", archivedConversations],
               ]
             : [
@@ -170,7 +186,11 @@ export function ConversationSidebar({
       </label>
       <div className="sidebar-section">
         <div className="section-label">Workspace</div>
-        <button className="nav-item" onClick={() => onPanelChange("project")}>
+        <button type="button" className="nav-item" aria-current={view === "chat" ? "page" : undefined} onClick={onShowChat}>
+          <Icon name="chat" size={16} />
+          Chat
+        </button>
+        <button type="button" className="nav-item" aria-current={view === "projects" ? "page" : undefined} onClick={onShowProjects}>
           <Icon name="folder" size={16} />
           Projetos
         </button>
@@ -262,8 +282,7 @@ export function ConversationSidebar({
             )}
             {sidebarPreferences.organization === "project" && (
               <p className="sidebar-settings-note">
-                O vínculo e o cadastro de projetos ainda não existem. Conversas sem vínculo aparecem
-                em “Sem projeto” até essa integração ser implementada.
+                Conversas sem vínculo aparecem em “Sem projeto”.
               </p>
             )}
           </div>
@@ -273,10 +292,10 @@ export function ConversationSidebar({
             {conversationNotice}
           </p>
         )}
-        {sections.map(([section, sectionItems]) => (
-          <section className="conversation-group" key={section}>
+        {sections.map(([section, sectionItems, projectKey]) => (
+          <section className="conversation-group" key={projectKey ?? section}>
             <div className="section-label">
-              {section[0] + section.slice(1).toLocaleLowerCase("pt-BR")}
+              {projectKey ? section : section[0] + section.slice(1).toLocaleLowerCase("pt-BR")}
             </div>
             {sectionItems.length ? (
               orderConversations(
@@ -286,7 +305,7 @@ export function ConversationSidebar({
               )
                 .slice(
                   0,
-                  section === "RECENTES" && !search && sidebarPreferences.sorting === "updated"
+                  !projectKey && section === "RECENTES" && !search && sidebarPreferences.sorting === "updated"
                     ? 8
                     : sectionItems.length,
                 )

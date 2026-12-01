@@ -179,7 +179,7 @@ pub async fn save_chat_store(
     .map_err(|error| format!("Falha ao gravar no SQLite: {error}"))?
 }
 
-async fn retry_sqlite_busy<T, F, Fut>(mut operation: F) -> Result<T, String>
+pub(crate) async fn retry_sqlite_busy<T, F, Fut>(mut operation: F) -> Result<T, String>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T, String>>,
@@ -200,7 +200,7 @@ where
     unreachable!("the bounded retry loop always returns the final database result")
 }
 
-async fn app_pool(app: AppHandle, database_url: String) -> Result<SqlitePool, String> {
+pub(crate) async fn app_pool(app: AppHandle, database_url: String) -> Result<SqlitePool, String> {
     let expected_path = app
         .path()
         .app_data_dir()
@@ -396,7 +396,7 @@ async fn initialize_pool(
     })
 }
 
-async fn ensure_schema(pool: &SqlitePool) -> Result<(), String> {
+pub(crate) async fn ensure_schema(pool: &SqlitePool) -> Result<(), String> {
     let mut transaction = pool.begin().await.map_err(database_error)?;
     sqlx::query("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, description TEXT NOT NULL, applied_at INTEGER NOT NULL DEFAULT (unixepoch()))")
         .execute(&mut *transaction).await.map_err(database_error)?;
@@ -434,6 +434,14 @@ async fn ensure_schema(pool: &SqlitePool) -> Result<(), String> {
             .await
             .map_err(database_error)?;
         sqlx::query("INSERT INTO schema_migrations (version, description) VALUES (4, 'selected_browser_target')")
+            .execute(&mut *transaction).await.map_err(database_error)?;
+    }
+    if version.unwrap_or(0) < 5 {
+        sqlx::raw_sql(crate::projects::MIGRATION)
+            .execute(&mut *transaction)
+            .await
+            .map_err(database_error)?;
+        sqlx::query("INSERT INTO schema_migrations (version, description) VALUES (5, 'projects_and_conversation_links')")
             .execute(&mut *transaction).await.map_err(database_error)?;
     }
     transaction.commit().await.map_err(database_error)
@@ -690,7 +698,7 @@ mod tests {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert_eq!(versions, vec![1, 2, 3, 4]);
+        assert_eq!(versions, vec![1, 2, 3, 4, 5]);
         let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
             .fetch_one(&pool)
             .await

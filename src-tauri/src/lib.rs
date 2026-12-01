@@ -5,6 +5,7 @@ mod custom_commands;
 mod essay;
 mod local_tools;
 mod ollama;
+mod projects;
 mod system_metrics;
 mod voice;
 #[cfg(target_os = "linux")]
@@ -346,6 +347,15 @@ pub fn run() {
             chat_store::chat_store_database_url,
             chat_store::initialize_chat_store,
             chat_store::save_chat_store,
+            projects::projects_load,
+            projects::project_choose_folder,
+            projects::project_save,
+            projects::project_flags,
+            projects::project_remove,
+            projects::project_link_conversation,
+            projects::project_folder_status,
+            projects::project_action,
+            projects::project_open_repository,
             system_metrics::system_snapshot,
             ollama_list_models,
             local_tool_execute,

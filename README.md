@@ -2,7 +2,7 @@
 
 Assistente desktop local em desenvolvimento, feito com Tauri 2, React, TypeScript e Rust. O projeto tem como plataforma alvo o Fedora Linux com KDE Plasma e Wayland, com conversas realizadas por meio de um servidor Ollama local.
 
-> **Status** — Chat com streaming, voz local, persistência SQLite, navegação no Firefox e dashboard de métricas do computador.
+> **Status** — Chat com streaming, voz local, projetos e histórico em SQLite, navegação no Firefox e dashboard de métricas do computador.
 
 ## Índice
 
@@ -15,6 +15,7 @@ Assistente desktop local em desenvolvimento, feito com Tauri 2, React, TypeScrip
 - [Configuração do Ollama](#configuração-do-ollama)
 - [Navegação no Firefox](#navegação-no-firefox)
 - [Comandos personalizados](#comandos-personalizados)
+- [Projetos locais](#projetos-locais)
 - [Conversa por voz no Fedora](#conversa-por-voz-no-fedora)
 - [Execução e build](#execução-e-build)
 - [Privacidade e segurança](#privacidade-e-segurança)
@@ -49,7 +50,7 @@ O uso do Ollama e a execução local do modelo não exigem uma conta ou uma API 
 | Configuração do endpoint e modelo | Endereço configurável por Vite em loopback; modelo e permanência ajustáveis na aba **IA** |
 | Monitoramento de CPU, GPU, RAM e temperaturas | Coleta local independente por campo; sensores indisponíveis aparecem como N/D |
 | Renderização de respostas | Markdown sem HTML bruto nem imagens remotas automáticas; links são filtrados |
-| Cadastro, pesquisa e permissões de projetos | Gestão de projetos ainda não implementada; a busca atual pesquisa títulos de conversas |
+| Projetos locais | Cadastro de pastas existentes, pesquisa, favoritos, arquivo, abertura local e vínculos com conversas |
 | Ditado e conversa por voz | Transcrição local para revisão ou conversa com envio e leitura automáticos. Usa PipeWire, whisper.cpp, Piper e Vosk para a conversa contínua |
 | Navegação no Firefox | Abre sites e pesquisas em aba ou janela. Localiza páginas de canais e vídeos no YouTube |
 | Comandos personalizados | Abrem aplicativos, páginas ou executáveis com argumentos cadastrados pelo usuário |
@@ -273,6 +274,23 @@ Você pode escrever “Abre o Spotify”, ditar e revisar, ou usar a Conversa po
 
 O J interpreta algumas variações e, em transcrições duvidosas, pede confirmação para o destino concreto. “A vida é Spotify” pode produzir uma pergunta, e a transcrição permanece visível como recebida. O Whisper continua em português com a configuração de áudio existente. A opção `--prompt` do Whisper altera o contexto do decodificador, por isso as frases cadastradas são usadas na interpretação posterior. [Opções do Whisper CLI](https://github.com/ggml-org/whisper.cpp/blob/master/examples/cli/cli.cpp)
 
+## Projetos locais
+
+Abra **Workspace → Projetos → Adicionar projeto** e escolha uma pasta no seletor nativo. Revise o nome sugerido e, se quiser, preencha descrição, categoria, tecnologias separadas por vírgulas e endereço HTTP ou HTTPS do repositório. O J verifica nomes de arquivos na raiz, como `package.json`, `Cargo.toml` e `README.md`, e sugere Rust quando encontra `Cargo.toml`. Você pode editar essa sugestão.
+
+- Pesquise por nome, descrição, categoria ou tecnologia. Use **Opções** para favoritar, arquivar, editar ou remover o cadastro. Filtros separam ativos e arquivados.
+- Abra o projeto para ver os detalhes, ler o README da raiz, consultar as conversas vinculadas ou abrir a pasta, o VS Code ou o endereço do repositório. O VS Code precisa disponibilizar o comando `code` no PATH.
+- Se a pasta mudar de lugar, use **Editar ou alterar pasta** para selecionar o novo caminho. O cadastro e os vínculos são preservados. A remoção de um cadastro preserva a pasta, seus arquivos e as conversas.
+- No chat, use **Projeto da conversa** para vincular o projeto ou escolha **Sem projeto** para desvincular. Cada conversa tem seu próprio vínculo.
+
+Exemplos no chat e na conversa por voz
+
+- “Abra este projeto no VS Code.”
+- “Leia o README deste projeto.”
+- “Abra o OdontoFlow no VS Code.”
+
+O J oferece opções quando há nomes semelhantes ou quando “este projeto” não identifica um vínculo. O SQLite guarda os cadastros e os vínculos. A seleção e os detalhes verificam apenas a raiz, e o conteúdo do README é lido mediante pedido explícito. Vincular uma pasta não inclui automaticamente seus arquivos no contexto do Ollama ou em buscas externas. Tarefas, comandos específicos por projeto e integrações com Git e GitHub ficam para a próxima etapa.
+
 ## Conversa por voz no Fedora
 
 Instale as ferramentas abaixo na sessão de usuário que roda o Aurion. A voz usa a entrada e a saída padrão configuradas no Fedora. Depois da instalação e dos downloads, gravação, transcrição e síntese funcionam localmente.
@@ -429,6 +447,7 @@ O suporte a RPM aparece como meta na especificação do produto, mas a configura
 │   ├── features/
 │   │   ├── chat/           # Conversas, histórico, compositor e preparação das mensagens
 │   │   ├── files/          # Ferramentas locais e apresentação dos resultados
+│   │   ├── projects/       # Cadastro de pastas e integração com conversas
 │   │   ├── system/         # Coleta, contexto e dashboard do computador
 │   │   ├── voice/          # Ditado, leitura e ativação por Jota
 │   │   └── web-search/     # Consultas públicas e fontes das respostas
@@ -448,7 +467,7 @@ As declarações `.d.ts` ficam junto dos módulos JavaScript que descrevem. Os t
 O plano de trabalho segue a especificação funcional do AURION AI:
 
 1. **Fundação:** chat local, streaming, configuração, histórico SQLite e métricas de hardware implementados; estabilização e empacotamento RPM pendentes.
-2. **Projetos:** cadastro e gestão de workspaces, busca de conteúdo e associação ao histórico.
+2. **Projetos:** cadastro, organização de pastas existentes e vínculo com conversas implementados. Tarefas, comandos por projeto, Git e GitHub estão previstos para a próxima etapa.
 3. **Voz:** detecção de palavra de ativação, VAD, transcrição e síntese locais.
 4. **Contexto e memória:** indexação autorizada de arquivos e memória controlável.
 5. **Agente:** ferramentas locais supervisionadas e registro das operações.

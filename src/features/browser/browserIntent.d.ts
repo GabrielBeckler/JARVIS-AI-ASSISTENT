@@ -15,4 +15,4 @@ export type BrowserIntent =
     }
   | { kind: "clarify"; message: string };
 export function browserRequestFor(content: string): BrowserIntent | null;
-export function browserChoiceFor(content: string, count: number): number | null;
+export function browserChoiceFor(content: string, count: number, acceptConfirmation?: boolean): number | null;

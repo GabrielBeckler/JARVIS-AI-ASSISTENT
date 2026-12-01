@@ -20,7 +20,7 @@ export type LocalIntent = {
   targetKind?: TargetKind;
   clarification?: string;
 };
-export type LocalEntry = { path: string; kind: "file" | "directory" };
+export type LocalEntry = { path: string; kind: "file" | "directory"; label?: string };
 export type LocalToolResult = {
   action: LocalAction;
   status: "success" | "ambiguous" | "error" | "not_found" | "clarification";

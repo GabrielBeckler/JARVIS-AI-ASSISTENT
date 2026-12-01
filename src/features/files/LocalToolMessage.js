@@ -53,7 +53,7 @@ export function LocalToolMessage({ result, onOpen, onChoose, choosingDisabled })
           createElement(
             "li",
             { key: entry.path },
-            createElement("span", null, entry.kind === "directory" ? "Pasta: " : "Arquivo: "),
+            createElement("span", null, entry.label || (entry.kind === "directory" ? "Pasta: " : "Arquivo: ")),
             createElement(LocalResultPath, { entry, onOpen }),
             onChoose &&
               createElement(
@@ -62,7 +62,7 @@ export function LocalToolMessage({ result, onOpen, onChoose, choosingDisabled })
                   type: "button",
                   className: "local-result-select",
                   disabled: choosingDisabled,
-                  "aria-label": `Selecionar ${entry.path} para continuar o pedido`,
+                  "aria-label": `Selecionar ${entry.label ? `${entry.label}, ` : ""}${entry.path} para continuar o pedido`,
                   onClick: () => onChoose(entry),
                 },
                 "Selecionar",
