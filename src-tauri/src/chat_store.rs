@@ -444,6 +444,14 @@ pub(crate) async fn ensure_schema(pool: &SqlitePool) -> Result<(), String> {
         sqlx::query("INSERT INTO schema_migrations (version, description) VALUES (5, 'projects_and_conversation_links')")
             .execute(&mut *transaction).await.map_err(database_error)?;
     }
+    if version.unwrap_or(0) < 6 {
+        sqlx::raw_sql(crate::projects::GITHUB_MIGRATION)
+            .execute(&mut *transaction)
+            .await
+            .map_err(database_error)?;
+        sqlx::query("INSERT INTO schema_migrations (version, description) VALUES (6, 'projects_with_github_and_optional_folders')")
+            .execute(&mut *transaction).await.map_err(database_error)?;
+    }
     transaction.commit().await.map_err(database_error)
 }
 
@@ -698,7 +706,7 @@ mod tests {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert_eq!(versions, vec![1, 2, 3, 4, 5]);
+        assert_eq!(versions, vec![1, 2, 3, 4, 5, 6]);
         let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
             .fetch_one(&pool)
             .await

@@ -1,14 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ensureDatabase, queueChatStoreWrite } from "../chat/chatStore";
 import type { LocalToolResult } from "../files/localToolService";
+import type { GithubRepository } from "../github/githubService";
 
 export type ProjectInput = {
   name: string;
-  path: string;
+  path: string | null;
   description: string;
   category: string;
   technologies: string[];
   repositoryUrl: string | null;
+  github: GithubRepository | null;
 };
 
 export type Project = ProjectInput & { id: number; favorite: boolean; archived: boolean };
@@ -18,8 +20,15 @@ export type FolderSuggestion = {
   name: string;
   files: string[];
   technologies: string[];
+  githubUrl: string | null;
 };
 export type FolderStatus = { readmeName: string | null };
+export type GitStatus = {
+  branch: string | null;
+  lastCommit: string | null;
+  remote: string | null;
+  changes: { tracked: number; untracked: number } | null;
+};
 export type ProjectAction = "open_code" | "open_folder" | "read_readme";
 
 async function call<T>(command: string, args = {}): Promise<T> {
@@ -37,6 +46,7 @@ export const linkProject = (conversationId: string, projectId: number | null) =>
   queueChatStoreWrite(() => call<void>("project_link_conversation", { conversationId, projectId }));
 export const projectFolderStatus = (id: number) =>
   call<FolderStatus>("project_folder_status", { id });
+export const projectGitStatus = (id: number) => call<GitStatus | null>("project_git_status", { id });
 export const runProjectAction = (id: number, action: ProjectAction) =>
   call<LocalToolResult>("project_action", { id, action });
 export const openProjectRepository = (id: number) => call<void>("project_open_repository", { id });

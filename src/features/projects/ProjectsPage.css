@@ -70,7 +70,7 @@
 }
 
 .project-primary,
-.project-options summary {
+.project-options {
   display: inline-flex;
   min-height: 34px;
   align-items: center;
@@ -101,7 +101,7 @@
   cursor: not-allowed;
 }
 
-.projects-page :is(button, summary, input, pre):focus-visible,
+.projects-page :is(button, input, pre):focus-visible,
 .chat-project :is(button, select):focus-visible,
 .project-editor :is(button, input, textarea):focus-visible {
   outline: 2px solid var(--accent);
@@ -149,8 +149,7 @@
 }
 
 .project-filter-buttons button,
-.project-favorites button,
-.project-options fieldset button {
+.project-favorites button {
   padding: 6px 9px;
   border: 0;
   border-radius: 4px;
@@ -164,8 +163,7 @@
 
 .project-filter-buttons button[aria-pressed="true"],
 .project-filter-buttons button:hover,
-.project-favorites button:hover,
-.project-options fieldset button:hover {
+.project-favorites button:hover {
   background: var(--panel-hover);
   color: var(--accent);
 }
@@ -304,32 +302,20 @@
   padding: 7px 10px;
 }
 
-.project-options summary {
+.project-options {
   background: var(--panel);
   color: var(--text);
 }
 
-.project-options summary:hover {
+.project-options:hover:not([aria-disabled="true"]) {
   border-color: var(--accent);
 }
 
-.project-options summary::-webkit-details-marker {
-  display: none;
+.project-options[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
-.project-options fieldset {
-  display: grid;
-  padding: 5px;
-  margin: 4px 0 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-}
-
-.project-options fieldset button {
-  text-align: left;
-}
-
-.project-options fieldset .project-danger,
 .project-error,
 .project-empty-state .project-error {
   color: var(--danger);

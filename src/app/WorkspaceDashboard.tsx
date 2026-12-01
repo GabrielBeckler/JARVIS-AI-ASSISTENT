@@ -3,6 +3,8 @@ import { Icon } from "../components/Icon";
 import { ThemedSelect } from "../components/ThemedSelect";
 import { SystemDashboard } from "../features/system/SystemDashboard";
 import type { Project } from "../features/projects/projectsService";
+import { GithubSettings } from "../features/github/GithubSettings";
+import type { useGithub } from "../features/github/useGithub";
 import type { useWakeWord } from "../features/voice/useWakeWord";
 import { dashboardTabs, nextDashboardTab, type DashboardTab } from "./dashboardTabs.js";
 
@@ -20,6 +22,7 @@ type Props = {
   keepAlive: string;
   wake: ReturnType<typeof useWakeWord>;
   commands: ReactNode;
+  github: ReturnType<typeof useGithub>;
   project?: Project;
   onShowProjects: (id?: number) => void;
   onPanelChange: (panel: DashboardTab) => void;
@@ -39,6 +42,7 @@ export function WorkspaceDashboard({
   keepAlive,
   wake,
   commands,
+  github,
   project,
   onShowProjects,
   onPanelChange,
@@ -87,6 +91,7 @@ export function WorkspaceDashboard({
         {panel === "ai" && (
           <div className="dashboard-content" tabIndex={0} aria-label="Configurações do workspace">
             {commands}
+            <GithubSettings github={github} />
             <div className="ai-card">
               <div className="ai-card-top">
                 <span className="ai-symbol">

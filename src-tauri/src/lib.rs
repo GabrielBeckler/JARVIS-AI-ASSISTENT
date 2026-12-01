@@ -3,8 +3,10 @@ mod chat_store;
 #[cfg(target_os = "linux")]
 mod custom_commands;
 mod essay;
+mod github;
 mod local_tools;
 mod ollama;
+mod project_git;
 mod projects;
 mod system_metrics;
 mod voice;
@@ -316,6 +318,7 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     let builder = builder.manage(custom_commands::CommandStore::default());
     builder
+        .manage(github::Github::default())
         .manage(voice::VoiceState::default())
         .on_window_event(|window, event| {
             use tauri::Manager;
@@ -347,6 +350,13 @@ pub fn run() {
             chat_store::chat_store_database_url,
             chat_store::initialize_chat_store,
             chat_store::save_chat_store,
+            github::github_connection,
+            github::github_connect,
+            github::github_poll,
+            github::github_cancel,
+            github::github_disconnect,
+            github::github_repository,
+            github::github_calendar,
             projects::projects_load,
             projects::project_choose_folder,
             projects::project_save,
@@ -354,6 +364,7 @@ pub fn run() {
             projects::project_remove,
             projects::project_link_conversation,
             projects::project_folder_status,
+            projects::project_git_status,
             projects::project_action,
             projects::project_open_repository,
             system_metrics::system_snapshot,

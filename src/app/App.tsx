@@ -93,6 +93,7 @@ import { useLocalVoice } from "../features/voice/useLocalVoice";
 import { useVoiceConversation, type SpokenRequest } from "../features/voice/useVoiceConversation";
 import { useWakeWord } from "../features/voice/useWakeWord";
 import { ProjectChatLink } from "../features/projects/ProjectChatLink";
+import { useGithub } from "../features/github/useGithub";
 import { projectRequestFor } from "../features/projects/projectIntent.js";
 import { runProjectAction, type ProjectAction } from "../features/projects/projectsService";
 import { useProjects } from "../features/projects/useProjects";
@@ -109,6 +110,7 @@ import type { DashboardTab } from "./dashboardTabs.js";
 import { useWorkspaceLayout } from "./useWorkspaceLayout";
 import "./App.css";
 import "../features/projects/ProjectsPage.css";
+import "../features/github/Github.css";
 
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage"));
 
@@ -178,6 +180,7 @@ function App() {
   const [view, setView] = useState<"chat" | "projects">("chat");
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const projects = useProjects(chatStoreStatus !== "checking");
+  const github = useGithub();
   const [serviceStatus, setServiceStatus] = useState<ServiceStatus>("checking");
   const [modelStatus, setModelStatus] = useState<ModelStatus>("checking");
   const [model, setModel] = useState(defaultModel);
@@ -1138,12 +1141,16 @@ function App() {
         let entryToOpen = chosen;
         let projectOptions: LocalChoice["projectOptions"];
         if (projectRoute?.choose) {
-          if (projectRoute.projects.length) {
+          const localProjects = projectRoute.projects.flatMap((project) =>
+            project.path ? [{ id: project.id, name: project.name, path: project.path }] : [],
+          );
+          if (localProjects.length) {
             result = {
               action: intent.action,
               status: "ambiguous",
-              message: projectRoute.message!,
-              results: projectRoute.projects.map((project) => ({
+              message: projectRoute.message + (localProjects.length < projectRoute.projects.length
+                ? " As opções abaixo têm uma pasta local vinculada." : ""),
+              results: localProjects.map((project) => ({
                 kind: "directory", path: project.path, label: project.name,
               })),
               path: null,
@@ -1152,9 +1159,11 @@ function App() {
             };
             projectOptions = {
               action: projectRoute.action,
-              byPath: Object.fromEntries(projectRoute.projects.map((project) => [project.path, project.id])),
+              byPath: Object.fromEntries(localProjects.map((project) => [project.path, project.id])),
             };
-          } else explanation = projectRoute.message;
+          } else explanation = projectRoute.projects.length
+            ? "Os projetos encontrados estão sem pasta local vinculada."
+            : projectRoute.message;
         }
         if (
           choicePath &&
@@ -1599,6 +1608,7 @@ function App() {
           <Suspense fallback={<p className="projects-page" role="status">Carregando projetos…</p>}>
             <ProjectsPage
               catalog={projects}
+              github={github}
               selected={selectedProject}
               conversations={conversations}
               onSelect={setSelectedProjectId}
@@ -1784,6 +1794,7 @@ function App() {
         keepAlive={keepAlive}
         wake={wake}
         commands={<CommandSettings settings={customCommands} />}
+        github={github}
         project={view === "projects" ? selectedProject : activeProject}
         onShowProjects={showProjects}
         onPanelChange={setPanel}

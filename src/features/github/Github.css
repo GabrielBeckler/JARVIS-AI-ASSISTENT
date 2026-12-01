@@ -1,0 +1,175 @@
+.github-settings h3,
+.github-review h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.github-settings p {
+  margin: 5px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.github-device-code {
+  display: inline-block;
+  margin: 3px 0;
+  color: var(--accent);
+  font: 600 16px var(--font-code);
+  user-select: all;
+}
+
+.github-calendar,
+.github-review,
+.project-github-details,
+.project-git-details {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.github-calendar {
+  --contribution-square: 12px;
+}
+
+.github-calendar .outline-action,
+.project-editor .github-import-button {
+  width: auto;
+  margin: 0;
+}
+
+.github-import-button {
+  justify-self: start;
+}
+
+.github-calendar p {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.github-calendar-content {
+  margin-top: 12px;
+}
+
+.github-calendar-content header,
+.github-calendar-controls,
+.github-calendar-controls label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.github-calendar-content header {
+  justify-content: space-between;
+}
+
+.github-calendar-content h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.github-calendar-controls label {
+  font-size: 13px;
+}
+
+.github-calendar-controls select {
+  padding: 5px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.github-calendar-scroll {
+  min-width: 0;
+  margin-top: 8px;
+  overflow-x: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.github-calendar-days {
+  display: grid;
+  grid-template-rows: repeat(7, var(--contribution-square));
+  gap: 3px;
+  width: max-content;
+}
+
+.github-calendar-day {
+  display: block;
+  width: var(--contribution-square);
+  height: var(--contribution-square);
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--panel-raised);
+}
+
+button.github-calendar-day {
+  cursor: pointer;
+}
+
+.github-calendar-day[data-level="FIRST_QUARTILE"] { background: #146344; }
+.github-calendar-day[data-level="SECOND_QUARTILE"] { background: #168755; }
+.github-calendar-day[data-level="THIRD_QUARTILE"] { background: #0caa60; }
+.github-calendar-day[data-level="FOURTH_QUARTILE"] { background: var(--accent); }
+.github-calendar-day:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--peach);
+  outline-offset: 1px;
+}
+
+.github-calendar-date,
+.github-calendar-legend {
+  color: var(--muted);
+}
+
+.github-calendar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 9px;
+  font-size: 12px;
+}
+
+.github-review dl {
+  margin: 0 0 10px;
+  font-size: 12px;
+}
+
+.github-review dt {
+  color: var(--muted);
+}
+
+.github-review dd {
+  margin: 0 0 6px;
+}
+
+.github-review .github-review-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.github-review-field input[type="checkbox"] {
+  width: auto;
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+}
+
+.github-review-field span {
+  display: block;
+  margin-bottom: 3px;
+}
+
+.github-review .rename-dialog-actions {
+  flex-wrap: wrap;
+}

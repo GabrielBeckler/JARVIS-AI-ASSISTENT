@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../../components/Icon";
+import { PopupMenu } from "../../components/PopupMenu";
 import { ConversationDialog } from "../chat/ConversationDialog";
 import type { StoredConversation } from "../chat/chat.js";
-import { ProjectEditor } from "./ProjectEditor";
+import { GithubCalendar } from "../github/GithubCalendar";
+import { githubTime, looksLikeGithub } from "../github/githubService";
+import type { useGithub } from "../github/useGithub";
+import { ProjectEditor, githubVisibility } from "./ProjectEditor";
 import { projectsMatching } from "./projectIntent.js";
 import {
-  chooseProjectFolder,
   openProjectRepository,
   projectError,
   projectFolderStatus,
+  projectGitStatus,
   runProjectAction,
   type FolderStatus,
-  type FolderSuggestion,
+  type GitStatus,
   type Project,
   type ProjectAction,
 } from "./projectsService";
@@ -19,19 +23,19 @@ import type { useProjects } from "./useProjects";
 
 type Props = {
   catalog: ReturnType<typeof useProjects>;
+  github: ReturnType<typeof useGithub>;
   selected: Project | undefined;
   conversations: StoredConversation[];
   onSelect: (id: number | null) => void;
   onOpenConversation: (id: string) => void;
 };
 
-export default function ProjectsPage({ catalog, selected, conversations, onSelect, onOpenConversation }: Props) {
+export default function ProjectsPage({ catalog, github, selected, conversations, onSelect, onOpenConversation }: Props) {
   const [search, setSearch] = useState("");
   const [archived, setArchived] = useState(false);
-  const [editor, setEditor] = useState<{ project?: Project; suggestion?: FolderSuggestion }>();
+  const [editor, setEditor] = useState<{ project?: Project; fetchOnOpen?: boolean }>();
   const [confirmation, setConfirmation] = useState<Project>();
   const [confirmationError, setConfirmationError] = useState("");
-  const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -43,19 +47,6 @@ export default function ProjectsPage({ catalog, selected, conversations, onSelec
     setError("");
     setNotice("");
   }, [selected?.id]);
-
-  async function addProject() {
-    setPicking(true);
-    setError("");
-    try {
-      const suggestion = await chooseProjectFolder();
-      if (suggestion) setEditor({ suggestion });
-    } catch (failure) {
-      setError(projectError(failure));
-    } finally {
-      setPicking(false);
-    }
-  }
 
   async function perform(operation: () => Promise<string | void>) {
     setNotice("");
@@ -81,10 +72,10 @@ export default function ProjectsPage({ catalog, selected, conversations, onSelec
       <ProjectOptions name={project.name} busy={catalog.saving}>
         {(close) => (
           <>
-            <button type="button" onClick={() => { close(); setEditor({ project }); }}>
+            <button type="button" role="menuitem" tabIndex={-1} onClick={() => { close(); setEditor({ project }); }}>
               Editar
             </button>
-            <button type="button" onClick={() => {
+            <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
               close();
               void perform(async () => {
                 await catalog.flags(project.id, { favorite: !project.favorite });
@@ -93,16 +84,23 @@ export default function ProjectsPage({ catalog, selected, conversations, onSelec
             }}>
               {project.favorite ? "Desfavoritar" : "Favoritar"}
             </button>
-            <button type="button" onClick={() => {
+            <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
               close();
               void perform(async () => {
                 await catalog.flags(project.id, { archived: !project.archived });
+                if (!selected) {
+                  window.requestAnimationFrame(() => {
+                    if (document.activeElement === document.body) {
+                      heading.current?.focus({ preventScroll: true });
+                    }
+                  });
+                }
                 return project.archived ? "Projeto desarquivado." : "Projeto arquivado.";
               });
             }}>
               {project.archived ? "Desarquivar" : "Arquivar"}
             </button>
-            <button type="button" className="project-danger" onClick={() => {
+            <button type="button" role="menuitem" tabIndex={-1} className="destructive" onClick={() => {
               close();
               setConfirmationError("");
               setConfirmation(project);
@@ -135,10 +133,10 @@ export default function ProjectsPage({ catalog, selected, conversations, onSelec
             <button
               type="button"
               className="project-primary"
-              disabled={catalog.status !== "ready" || picking}
-              onClick={() => void addProject()}
+              disabled={catalog.status !== "ready"}
+              onClick={() => setEditor({})}
             >
-              <Icon name="plus" size={16} />{picking ? "Selecionando pasta…" : "Adicionar projeto"}
+              <Icon name="plus" size={16} />Adicionar projeto
             </button>
           )}
         </header>
@@ -160,11 +158,13 @@ export default function ProjectsPage({ catalog, selected, conversations, onSelec
             project={selected}
             conversations={conversations.filter((item) => catalog.links[item.id] === selected.id)}
             onEdit={() => setEditor({ project: selected })}
+            onUpdateGithub={() => setEditor({ project: selected, fetchOnOpen: true })}
             onOpenConversation={onOpenConversation}
             options={options(selected)}
           />
         ) : (
           <>
+            <GithubCalendar github={github} />
             <div className="project-filters">
               <label className="project-search">
                 <Icon name="search" size={17} />
@@ -198,7 +198,7 @@ export default function ProjectsPage({ catalog, selected, conversations, onSelec
               <div className="project-empty-state">
                 <Icon name="folder" size={24} />
                 <h2>{search.trim() ? "Nenhum resultado" : archived ? "Nenhum projeto arquivado" : "Nenhum projeto ativo"}</h2>
-                <p>{search.trim() ? "Experimente outro termo." : archived ? "Projetos arquivados aparecem aqui." : "Use Adicionar projeto para vincular uma pasta do computador."}</p>
+                <p>{search.trim() ? "Experimente outro termo." : archived ? "Projetos arquivados aparecem aqui." : "Adicione uma pasta do computador ou um repositório GitHub."}</p>
               </div>
             ) : (
               <ul className="project-list" aria-label={archived ? "Projetos arquivados" : "Projetos ativos"}>
@@ -212,9 +212,10 @@ export default function ProjectsPage({ catalog, selected, conversations, onSelec
                       <ProjectBadges project={project} />
                     </div>
                     {project.description && <p>{project.description}</p>}
+                    {!project.path && <p>Sem pasta local vinculada</p>}
                     <ProjectTags project={project} />
                     <div className="project-actions">
-                      <button type="button" className="outline-action" onClick={() => openFolder(project)}>Abrir pasta</button>
+                      {project.path && <button type="button" className="outline-action" onClick={() => openFolder(project)}>Abrir pasta</button>}
                       {options(project)}
                     </div>
                   </li>
@@ -264,29 +265,64 @@ export default function ProjectsPage({ catalog, selected, conversations, onSelec
 }
 
 function ProjectOptions({
-  name, busy, children,
+  name,
+  busy,
+  children,
 }: {
   name: string;
   busy: boolean;
   children: (close: () => void) => ReactNode;
 }) {
-  const details = useRef<HTMLDetailsElement>(null);
-  const summary = useRef<HTMLElement>(null);
-  const close = () => {
-    if (details.current) details.current.open = false;
-    summary.current?.focus();
-  };
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const [open, setOpen] = useState<"first" | "last" | null>(null);
+  const label = `Opções de ${name}`;
+  const dismiss = useCallback((restoreFocus: boolean) => {
+    setOpen(null);
+    if (restoreFocus) trigger.current?.focus({ preventScroll: true });
+  }, []);
+
   return (
-    <details ref={details} className="project-options" onKeyDown={(event) => {
-      if (event.key !== "Escape" || !details.current?.open) return;
-      event.preventDefault();
-      close();
-    }}>
-      <summary ref={summary} aria-label={`Opções de ${name}`}>
+    <>
+      <button
+        type="button"
+        className="project-options"
+        ref={trigger}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open !== null}
+        aria-controls={open ? menuId : undefined}
+        aria-disabled={busy || undefined}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (open) dismiss(true);
+          else if (!busy) setOpen("first");
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && open) {
+            event.preventDefault();
+            event.stopPropagation();
+            dismiss(true);
+          } else if (!busy && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            setOpen(event.key === "ArrowUp" ? "last" : "first");
+          }
+        }}
+      >
         <Icon name="more" size={17} /> Opções
-      </summary>
-      <fieldset disabled={busy}>{children(close)}</fieldset>
-    </details>
+      </button>
+      {open && trigger.current && (
+        <PopupMenu
+          id={menuId}
+          anchor={trigger.current}
+          label={label}
+          focusLast={open === "last"}
+          onDismiss={dismiss}
+        >
+          {children(() => dismiss(true))}
+        </PopupMenu>
+      )}
+    </>
   );
 }
 
@@ -311,30 +347,47 @@ function ProjectBadges({ project }: { project: Project }) {
 }
 
 function ProjectDetails({
-  project, conversations, options, onEdit, onOpenConversation,
+  project, conversations, options, onEdit, onUpdateGithub, onOpenConversation,
 }: {
   project: Project;
   conversations: StoredConversation[];
   options: ReactNode;
   onEdit: () => void;
+  onUpdateGithub: () => void;
   onOpenConversation: Props["onOpenConversation"];
 }) {
   const [folder, setFolder] = useState<FolderStatus>();
+  const [git, setGit] = useState<GitStatus | null>();
+  const [gitError, setGitError] = useState("");
   const [folderError, setFolderError] = useState("");
   const [folderChecks, setFolderChecks] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [readme, setReadme] = useState<{ content: string; truncated: boolean }>();
+  const repoData = project.github;
+  const githubLinked = project.repositoryUrl && looksLikeGithub(project.repositoryUrl);
 
   useEffect(() => {
+    if (!project.path) return;
     let current = true;
     void projectFolderStatus(project.id).then(
       (value) => { if (current) setFolder(value); },
       (failure) => { if (current) setFolderError(projectError(failure)); },
     );
     return () => { current = false; };
-  }, [project.id, folderChecks]);
+  }, [project.id, project.path, folderChecks]);
+
+  useEffect(() => {
+    if (!folder) return;
+    let current = true;
+    setGitError("");
+    void projectGitStatus(project.id).then(
+      (value) => { if (current) setGit(value); },
+      (failure) => { if (current) setGitError(projectError(failure)); },
+    );
+    return () => { current = false; };
+  }, [project.id, folder]);
 
   async function perform(action: ProjectAction | "repository") {
     setBusy(true);
@@ -366,15 +419,17 @@ function ProjectDetails({
       <ProjectTags project={project} />
       <dl>
         <dt>Pasta</dt>
-        <dd><code>{project.path}</code></dd>
+        <dd>{project.path ? <code>{project.path}</code> : "Sem pasta local vinculada"}</dd>
         {project.repositoryUrl && <><dt>Repositório</dt><dd>{project.repositoryUrl}</dd></>}
       </dl>
-      {!folder && !folderError && <p className="project-muted" role="status">Verificando a pasta…</p>}
+      {project.path && !folder && !folderError && <p className="project-muted" role="status">Verificando a pasta…</p>}
+      {!project.path && <p className="project-muted">Os arquivos ainda não foram baixados. Vincule uma pasta para usar as ações locais.</p>}
       {folderError && <p className="project-error" role="alert">{folderError}</p>}
       <div className="project-actions">
         <button type="button" className="project-primary" disabled={!folder || busy} onClick={() => void perform("open_code")}>Abrir no VS Code</button>
         <button type="button" className="outline-action" disabled={!folder || busy} onClick={() => void perform("open_folder")}>Abrir pasta</button>
         <button type="button" className="outline-action" onClick={onEdit}>{folderError ? "Editar ou alterar pasta" : "Editar projeto"}</button>
+        {!project.path && <button type="button" className="outline-action" onClick={onEdit}>Vincular pasta local</button>}
         {folderError && (
           <button type="button" className="outline-action" onClick={() => {
             setFolderError("");
@@ -386,6 +441,9 @@ function ProjectDetails({
         {project.repositoryUrl && (
           <button type="button" className="outline-action" disabled={busy} onClick={() => void perform("repository")}>Abrir repositório</button>
         )}
+        {githubLinked && (
+          <button type="button" className="outline-action" onClick={onUpdateGithub}>Atualizar dados do GitHub</button>
+        )}
         {folder?.readmeName && (
           <button type="button" className="outline-action" disabled={busy} onClick={() => void perform("read_readme")}>Ler README</button>
         )}
@@ -394,6 +452,43 @@ function ProjectDetails({
       {busy && <p className="project-muted" role="status">Aguarde…</p>}
       {error && <p className="project-error" role="alert">{error}</p>}
       {notice && <p className="project-notice" role="status">{notice}</p>}
+      {githubLinked && (
+        <section className="project-github-details" aria-labelledby="project-github-title">
+          <h2 id="project-github-title">Repositório GitHub</h2>
+          {repoData ? (
+            <>
+              <dl>
+                <dt>Repositório</dt><dd>{repoData.fullName}</dd>
+                <dt>Visibilidade</dt><dd>{githubVisibility(repoData.visibility)}</dd>
+                {repoData.language && <><dt>Linguagem principal</dt><dd>{repoData.language}</dd></>}
+                {repoData.languages.length > 0 && <><dt>Linguagens</dt><dd>{repoData.languages.join(", ")}</dd></>}
+                {repoData.topics.length > 0 && <><dt>Tópicos</dt><dd>{repoData.topics.join(", ")}</dd></>}
+                {repoData.updatedAt && <><dt>Atualizado no GitHub</dt><dd>{githubTime(repoData.updatedAt)}</dd></>}
+              </dl>
+              <p className="project-muted">Última importação em {githubTime(repoData.fetchedAt)}</p>
+              {Date.now() - repoData.fetchedAt >= 7 * 86400 * 1000 &&
+                <p className="project-muted">Esta cópia tem mais de sete dias.</p>}
+            </>
+          ) : <p className="project-muted">Ainda não há dados importados deste repositório.</p>}
+        </section>
+      )}
+      {gitError && <p className="project-muted" role="status">{gitError}</p>}
+      {git && (
+        <section className="project-git-details" aria-labelledby="project-git-title">
+          <h2 id="project-git-title">Git local</h2>
+          <dl>
+            {git.branch && <><dt>Branch</dt><dd>{git.branch}</dd></>}
+            {git.lastCommit && <><dt>Último commit</dt><dd>{git.lastCommit}</dd></>}
+            <dt>Arquivos</dt>
+            <dd>{git.changes
+              ? git.changes.tracked + git.changes.untracked === 0
+                ? "Sem alterações"
+                : git.changes.tracked + " rastreados com alterações · " + git.changes.untracked + " não rastreados"
+              : "Estado indisponível"}</dd>
+            {git.remote && <><dt>Remoto</dt><dd>{git.remote}</dd></>}
+          </dl>
+        </section>
+      )}
       {readme && (
         <section className="project-readme" aria-labelledby="project-readme-title">
           <h2 id="project-readme-title">{folder?.readmeName ?? "README"}</h2>

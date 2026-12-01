@@ -3,7 +3,7 @@ import { Icon } from "../../components/Icon";
 import { ThemedSelect } from "../../components/ThemedSelect";
 import type { DashboardTab } from "../../app/dashboardTabs.js";
 import type { Project } from "../projects/projectsService";
-import { ConversationMenu } from "./ConversationMenu";
+import { PopupMenu } from "../../components/PopupMenu";
 import type { StoredConversation } from "./chat.js";
 import {
   orderConversations,
@@ -377,7 +377,7 @@ export function ConversationSidebar({
                         <Icon name="more" size={16} />
                       </button>
                       {conversationMenu?.id === conversation.id && (
-                        <ConversationMenu
+                        <PopupMenu
                           anchor={conversationMenu.anchor}
                           label={`Ações para ${title}`}
                           onDismiss={onDismissMenu}
@@ -467,7 +467,7 @@ export function ConversationSidebar({
                           >
                             Excluir…
                           </button>
-                        </ConversationMenu>
+                        </PopupMenu>
                       )}
                     </div>
                   );

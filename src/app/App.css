@@ -469,7 +469,7 @@ button {
 .conversation-group + .conversation-group {
   margin-top: 14px;
 }
-.conversation-menu {
+.popup-menu {
   position: fixed;
   z-index: 15;
   width: min(240px, calc(100vw - 16px));
@@ -490,7 +490,7 @@ button {
 .conversation-entry[draggable="true"]:active {
   cursor: grabbing;
 }
-.conversation-menu button {
+.popup-menu button {
   display: block;
   width: 100%;
   min-height: 32px;
@@ -501,24 +501,25 @@ button {
   color: var(--text);
   text-align: left;
   font-size: 13px;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
-.conversation-menu button:hover,
-.conversation-menu button:focus-visible {
+.popup-menu button:hover,
+.popup-menu button:focus-visible {
   outline-offset: -2px;
   background: var(--panel-hover);
   color: var(--accent);
 }
-.conversation-menu button:disabled {
+.popup-menu button:disabled {
   background: transparent;
   color: var(--quiet);
   cursor: not-allowed;
 }
-.conversation-menu .destructive {
+.popup-menu .destructive {
   color: var(--danger);
 }
-.conversation-menu .destructive:hover,
-.conversation-menu .destructive:focus-visible {
+.popup-menu .destructive:hover,
+.popup-menu .destructive:focus-visible {
   background: var(--danger-soft);
   color: var(--danger);
 }
@@ -2156,7 +2157,7 @@ button {
 .message-list,
 .composer textarea,
 .assistant-markdown pre,
-.conversation-menu {
+.popup-menu {
   scrollbar-color: var(--border-strong) transparent;
   scrollbar-width: thin;
 }

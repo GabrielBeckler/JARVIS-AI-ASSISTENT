@@ -16,6 +16,7 @@ Assistente desktop local em desenvolvimento, feito com Tauri 2, React, TypeScrip
 - [Navegação no Firefox](#navegação-no-firefox)
 - [Comandos personalizados](#comandos-personalizados)
 - [Projetos locais](#projetos-locais)
+- [GitHub em Projetos](#github-em-projetos)
 - [Conversa por voz no Fedora](#conversa-por-voz-no-fedora)
 - [Execução e build](#execução-e-build)
 - [Privacidade e segurança](#privacidade-e-segurança)
@@ -50,7 +51,8 @@ O uso do Ollama e a execução local do modelo não exigem uma conta ou uma API 
 | Configuração do endpoint e modelo | Endereço configurável por Vite em loopback; modelo e permanência ajustáveis na aba **IA** |
 | Monitoramento de CPU, GPU, RAM e temperaturas | Coleta local independente por campo; sensores indisponíveis aparecem como N/D |
 | Renderização de respostas | Markdown sem HTML bruto nem imagens remotas automáticas; links são filtrados |
-| Projetos locais | Cadastro de pastas existentes, pesquisa, favoritos, arquivo, abertura local e vínculos com conversas |
+| Projetos | Cadastro por pasta ou repositório GitHub, pesquisa, favoritos, arquivo e vínculos com conversas |
+| GitHub | Importação revisada de metadados e calendário da conta. Conexão opcional via GitHub App |
 | Ditado e conversa por voz | Transcrição local para revisão ou conversa com envio e leitura automáticos. Usa PipeWire, whisper.cpp, Piper e Vosk para a conversa contínua |
 | Navegação no Firefox | Abre sites e pesquisas em aba ou janela. Localiza páginas de canais e vídeos no YouTube |
 | Comandos personalizados | Abrem aplicativos, páginas ou executáveis com argumentos cadastrados pelo usuário |
@@ -276,7 +278,7 @@ O J interpreta algumas variações e, em transcrições duvidosas, pede confirma
 
 ## Projetos locais
 
-Abra **Workspace → Projetos → Adicionar projeto** e escolha uma pasta no seletor nativo. Revise o nome sugerido e, se quiser, preencha descrição, categoria, tecnologias separadas por vírgulas e endereço HTTP ou HTTPS do repositório. O J verifica nomes de arquivos na raiz, como `package.json`, `Cargo.toml` e `README.md`, e sugere Rust quando encontra `Cargo.toml`. Você pode editar essa sugestão.
+Abra **Workspace → Projetos → Adicionar projeto → Selecionar pasta** e escolha uma pasta no seletor nativo. Revise o nome sugerido e, se quiser, preencha descrição, categoria, tecnologias separadas por vírgulas e endereço do repositório. O J verifica nomes de arquivos na raiz, como `package.json`, `Cargo.toml` e `README.md`, e sugere Rust quando encontra `Cargo.toml`. Você pode editar essa sugestão.
 
 - Pesquise por nome, descrição, categoria ou tecnologia. Use **Opções** para favoritar, arquivar, editar ou remover o cadastro. Filtros separam ativos e arquivados.
 - Abra o projeto para ver os detalhes, ler o README da raiz, consultar as conversas vinculadas ou abrir a pasta, o VS Code ou o endereço do repositório. O VS Code precisa disponibilizar o comando `code` no PATH.
@@ -289,7 +291,30 @@ Exemplos no chat e na conversa por voz
 - “Leia o README deste projeto.”
 - “Abra o OdontoFlow no VS Code.”
 
-O J oferece opções quando há nomes semelhantes ou quando “este projeto” não identifica um vínculo. O SQLite guarda os cadastros e os vínculos. A seleção e os detalhes verificam apenas a raiz, e o conteúdo do README é lido mediante pedido explícito. Vincular uma pasta não inclui automaticamente seus arquivos no contexto do Ollama ou em buscas externas. Tarefas, comandos específicos por projeto e integrações com Git e GitHub ficam para a próxima etapa.
+O J oferece opções quando há nomes semelhantes ou quando “este projeto” não identifica um vínculo. O SQLite guarda os cadastros e os vínculos. A seleção e os detalhes verificam a raiz, e o conteúdo do README é lido mediante pedido explícito. Se a pasta for um repositório, o painel **Git local** pode mostrar branch, último commit, arquivos com alterações e remoto. Essas consultas usam comandos de leitura com argumentos separados e sem gravar o índice. A ausência do Git afeta apenas a detecção do remoto e as informações Git.
+
+## GitHub em Projetos
+
+### Configurar a conexão da conta
+
+1. No GitHub, abra **Settings → Developer settings → GitHub Apps → New GitHub App**. Escolha um nome e preencha a página inicial com a URL do projeto ou outra página que o identifique. [Registro oficial de um GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
+2. Ative **Enable Device Flow** e mantenha a expiração dos tokens ativada. O fluxo por código usa o navegador para autorizar a conta. Callback e webhook são dispensáveis nesse fluxo. Para o seu próprio uso, escolha a instalação apenas na sua conta. [Autorização por dispositivo](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token)
+3. Em **Repository permissions**, mantenha **Metadata → Read-only**. Essa é a permissão usada para consultar metadados e linguagens. Para consultar um repositório privado, instale o GitHub App na conta ou organização que tem acesso ao repositório e selecione-o na instalação. O GitHub limita o acesso ao que a instalação e o usuário autorizado podem ver. [Permissões e endpoints oficiais](https://docs.github.com/en/rest/repos/repos?apiVersion=2026-03-10)
+4. Copie apenas o **Client ID** do GitHub App e cole em **J → Configurações → IA → GitHub**. Clique em **Conectar conta**, abra a página de autorização pelo botão e digite o código exibido pelo J. A configuração mostra a conta quando a autorização e o armazenamento seguro terminarem.
+5. Use **Atualizar conexão** para verificar a conta novamente. **Desconectar conta** remove a credencial no dispositivo. A autorização no GitHub pode ser revogada em **Settings → Applications → Authorized GitHub Apps**. [Renovação de tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens)
+
+No Fedora, a conexão usa `secret-tool` do `libsecret` e um chaveiro desbloqueado compatível com Secret Service, como o KWallet com essa interface ou o GNOME Keyring. O J guarda os tokens apenas no chaveiro e avisa quando ele não está disponível. O cadastro local e a consulta de repositórios públicos permanecem disponíveis sem conta conectada. O Client ID é público. Mantenha segredos, chaves privadas e tokens fora dos arquivos de configuração.
+
+### Importar e revisar
+
+- Em **Adicionar projeto**, selecione uma pasta ou informe um endereço de repositório em **Endereço do repositório**. Se a pasta for Git e tiver um remoto GitHub adequado, o J sugere o endereço. Endereços HTTPS, `git@github.com:dono/repositorio.git` e `ssh://git@github.com/dono/repositorio.git` são aceitos.
+- Use **Buscar dados do GitHub**. A revisão mostra os valores atuais e os disponíveis no GitHub. Marque os campos que quer substituir, clique em **Aplicar dados revisados** e depois em **Salvar projeto**. Você continua escolhendo a categoria e pode editar as tecnologias sugeridas.
+- Nos detalhes, **Atualizar dados do GitHub** abre a mesma revisão. Uma falha preserva os dados salvos. Os detalhes informam a última importação e sinalizam cópias de pelo menos sete dias.
+- Um cadastro feito apenas pelo endereço exibe **Sem pasta local vinculada** e mantém indisponíveis as ações locais. Use **Vincular pasta local** quando os arquivos estiverem no computador. A clonagem fica para uma etapa futura.
+
+### Calendário de contribuições
+
+Na lista de **Projetos**, abra **Calendário de contribuições** e escolha o ano. Passe o mouse ou use Tab e as setas para consultar a data e a contagem de cada quadrado. O gráfico usa as datas, níveis e totais entregues pela API GraphQL para a conta conectada. A visibilidade de contribuições privadas ou internas depende do que o GitHub devolve com a autorização concedida. O calendário da conta pode diferir do gráfico exibido no perfil por essas permissões. [Referência do calendário GraphQL](https://docs.github.com/en/graphql/reference/users#contributioncalendar)
 
 ## Conversa por voz no Fedora
 
@@ -447,6 +472,7 @@ O suporte a RPM aparece como meta na especificação do produto, mas a configura
 │   ├── features/
 │   │   ├── chat/           # Conversas, histórico, compositor e preparação das mensagens
 │   │   ├── files/          # Ferramentas locais e apresentação dos resultados
+│   │   ├── github/         # Conexão da conta e calendário de contribuições
 │   │   ├── projects/       # Cadastro de pastas e integração com conversas
 │   │   ├── system/         # Coleta, contexto e dashboard do computador
 │   │   ├── voice/          # Ditado, leitura e ativação por Jota
@@ -467,7 +493,7 @@ As declarações `.d.ts` ficam junto dos módulos JavaScript que descrevem. Os t
 O plano de trabalho segue a especificação funcional do AURION AI:
 
 1. **Fundação:** chat local, streaming, configuração, histórico SQLite e métricas de hardware implementados; estabilização e empacotamento RPM pendentes.
-2. **Projetos:** cadastro, organização de pastas existentes e vínculo com conversas implementados. Tarefas, comandos por projeto, Git e GitHub estão previstos para a próxima etapa.
+2. **Projetos:** cadastro local ou por repositório GitHub, vínculo com conversas, Git local em leitura e calendário da conta. Tarefas, comandos por projeto e operações Git ficam para etapas futuras.
 3. **Voz:** detecção de palavra de ativação, VAD, transcrição e síntese locais.
 4. **Contexto e memória:** indexação autorizada de arquivos e memória controlável.
 5. **Agente:** ferramentas locais supervisionadas e registro das operações.

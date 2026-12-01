@@ -1,5 +1,7 @@
 use crate::chat_store::{app_pool, ensure_schema, retry_sqlite_busy};
+use crate::github::{RepositoryData, canonical_repo_url};
 use crate::local_tools::{self, LocalAction, LocalToolResult, TargetKind};
+use crate::project_git::{self, GitStatus};
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool, sqlite::SqliteRow};
 use std::{
@@ -30,15 +32,50 @@ CREATE TABLE project_conversations (
 CREATE INDEX project_conversations_project ON project_conversations(project_id);
 "#;
 
+pub(crate) const GITHUB_MIGRATION: &str = r#"
+ALTER TABLE project_conversations RENAME TO project_conversations_v5;
+ALTER TABLE projects RENAME TO projects_v5;
+CREATE TABLE projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    path TEXT UNIQUE,
+    description TEXT NOT NULL,
+    category TEXT NOT NULL,
+    technologies TEXT NOT NULL,
+    repository_url TEXT,
+    favorite INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    github_data TEXT,
+    CHECK (path IS NOT NULL OR repository_url IS NOT NULL)
+);
+INSERT INTO projects (id, name, path, description, category, technologies, repository_url, favorite, archived)
+    SELECT id, name, path, description, category, technologies, repository_url, favorite, archived FROM projects_v5;
+INSERT INTO sqlite_sequence (name, seq)
+    SELECT 'projects', seq FROM sqlite_sequence WHERE name = 'projects_v5'
+        AND NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'projects');
+UPDATE sqlite_sequence SET seq = MAX(seq, COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'projects_v5'), 0))
+    WHERE name = 'projects';
+CREATE TABLE project_conversations (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE
+);
+INSERT INTO project_conversations SELECT conversation_id, project_id FROM project_conversations_v5;
+DROP TABLE project_conversations_v5;
+DROP TABLE projects_v5;
+CREATE INDEX project_conversations_project ON project_conversations(project_id);
+"#;
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectInput {
     name: String,
-    path: String,
+    path: Option<String>,
     description: String,
     category: String,
     technologies: Vec<String>,
     repository_url: Option<String>,
+    #[serde(default)]
+    github: Option<RepositoryData>,
 }
 
 #[derive(Debug, Serialize)]
@@ -64,6 +101,7 @@ pub struct FolderSuggestion {
     name: String,
     files: Vec<String>,
     technologies: Vec<String>,
+    github_url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -97,6 +135,12 @@ fn project_from_row(row: SqliteRow) -> Result<Project, String> {
             )
             .map_err(database_error)?,
             repository_url: row.try_get("repository_url").map_err(database_error)?,
+            github: row
+                .try_get::<Option<&str>, _>("github_data")
+                .map_err(database_error)?
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(database_error)?,
         },
         favorite: row.try_get("favorite").map_err(database_error)?,
         archived: row.try_get("archived").map_err(database_error)?,
@@ -233,6 +277,7 @@ fn suggest_folder(path: &Path) -> Result<FolderSuggestion, String> {
         name,
         files,
         technologies,
+        github_url: None,
     })
 }
 
@@ -240,6 +285,9 @@ fn repository_url(value: Option<&str>) -> Result<Option<String>, String> {
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
+    if let Ok(url) = canonical_repo_url(value) {
+        return Ok(Some(url));
+    }
     let url = reqwest::Url::parse(value)
         .map_err(|_| "Informe um endereço de repositório HTTP ou HTTPS válido.")?;
     if !matches!(url.scheme(), "http" | "https")
@@ -266,6 +314,15 @@ async fn save_project(
         return Err("Informe o nome do projeto.".into());
     }
     let repository = repository_url(input.repository_url.as_deref())?;
+    let repo = repository
+        .as_deref()
+        .and_then(|url| canonical_repo_url(url).ok());
+    if input.path.is_none() && repo.is_none() {
+        return Err(
+            "Vincule uma pasta local ou informe um endereço válido de repositório do GitHub."
+                .into(),
+        );
+    }
     let mut seen = std::collections::HashSet::new();
     let technologies = serde_json::to_string(
         &input
@@ -281,27 +338,46 @@ async fn save_project(
     } else {
         None
     };
-    let path = if previous
-        .as_ref()
-        .is_some_and(|project| project.data.path == input.path)
-    {
-        // Metadata can be corrected while a drive is disconnected or a folder is missing.
-        input.path.clone()
-    } else {
-        let path = input.path.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            path_text(&canonical_folder(Path::new(&path))?)
-        })
-        .await
-        .map_err(database_error)??
+    let path = match input.path.as_ref() {
+        None => None,
+        // Metadata remains editable while a drive is disconnected or a folder is missing.
+        Some(path)
+            if previous
+                .as_ref()
+                .is_some_and(|project| project.data.path.as_ref() == Some(path)) =>
+        {
+            Some(path.clone())
+        }
+        Some(path) => {
+            let path = path.clone();
+            Some(
+                tauri::async_runtime::spawn_blocking(move || {
+                    path_text(&canonical_folder(Path::new(&path))?)
+                })
+                .await
+                .map_err(database_error)??,
+            )
+        }
     };
+    let github_candidate = input
+        .github
+        .as_ref()
+        .or_else(|| previous.as_ref()?.data.github.as_ref());
+    let github = github_candidate
+        .filter(|data| {
+            repo.as_ref()
+                .is_some_and(|repo| repo.eq_ignore_ascii_case(&data.url))
+        })
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(database_error)?;
     let query = if id.is_some() {
         sqlx::query(
-            "UPDATE projects SET name=?1, path=?2, description=?3, category=?4, technologies=?5, repository_url=?6 WHERE id=?7 RETURNING *",
+            "UPDATE projects SET name=?1, path=?2, description=?3, category=?4, technologies=?5, repository_url=?6, github_data=?7 WHERE id=?8 RETURNING *",
         )
     } else {
         sqlx::query(
-            "INSERT INTO projects (name, path, description, category, technologies, repository_url) VALUES (?1,?2,?3,?4,?5,?6) RETURNING *",
+            "INSERT INTO projects (name, path, description, category, technologies, repository_url, github_data) VALUES (?1,?2,?3,?4,?5,?6,?7) RETURNING *",
         )
     };
     let query = query
@@ -310,7 +386,8 @@ async fn save_project(
         .bind(input.description.trim())
         .bind(input.category.trim())
         .bind(technologies)
-        .bind(repository);
+        .bind(repository)
+        .bind(github);
     let query = if let Some(id) = id {
         query.bind(id)
     } else {
@@ -379,11 +456,18 @@ async fn link_conversation(
     Ok(())
 }
 
-fn run_action(path: &str, action: ProjectAction) -> LocalToolResult {
+fn run_action(path: Option<&str>, action: ProjectAction) -> LocalToolResult {
     let action_name = match action {
         ProjectAction::OpenCode => "open_project",
         ProjectAction::OpenFolder => "open_item",
         ProjectAction::ReadReadme => "read_file",
+    };
+    let Some(path) = path else {
+        return LocalToolResult::new(
+            action_name,
+            "not_found",
+            "Sem pasta local vinculada. Vincule uma pasta nos detalhes do projeto.",
+        );
     };
     let root = match registered_root(path) {
         Ok(root) => root,
@@ -422,7 +506,7 @@ pub async fn projects_load(app: AppHandle, database_url: String) -> Result<Proje
 
 #[tauri::command]
 pub async fn project_choose_folder(app: AppHandle) -> Result<Option<FolderSuggestion>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let mut suggestion = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
             .set_title("Selecionar pasta do projeto")
@@ -436,7 +520,11 @@ pub async fn project_choose_folder(app: AppHandle) -> Result<Option<FolderSugges
             .transpose()
     })
     .await
-    .map_err(|error| format!("Falha ao selecionar pasta: {error}"))?
+    .map_err(|error| format!("Falha ao selecionar pasta: {error}"))??;
+    if let Some(folder) = &mut suggestion {
+        folder.github_url = project_git::github_remote(Path::new(&folder.path)).await;
+    }
+    Ok(suggestion)
 }
 
 #[tauri::command]
@@ -486,8 +574,9 @@ pub async fn project_folder_status(
     id: i64,
 ) -> Result<FolderStatus, String> {
     let project = find_project(&app_pool(app, database_url).await?, id).await?;
+    let path = project.data.path.ok_or("Sem pasta local vinculada.")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let root = registered_root(&project.data.path)?;
+        let root = registered_root(&path)?;
         let readme_name = root_readme(&root)?.and_then(|path| {
             path.file_name()
                 .map(|name| name.to_string_lossy().into_owned())
@@ -499,6 +588,22 @@ pub async fn project_folder_status(
 }
 
 #[tauri::command]
+pub async fn project_git_status(
+    app: AppHandle,
+    database_url: String,
+    id: i64,
+) -> Result<Option<GitStatus>, String> {
+    let project = find_project(&app_pool(app, database_url).await?, id).await?;
+    let Some(path) = project.data.path else {
+        return Ok(None);
+    };
+    let root = tauri::async_runtime::spawn_blocking(move || registered_root(&path))
+        .await
+        .map_err(database_error)??;
+    project_git::status(&root).await
+}
+
+#[tauri::command]
 pub async fn project_action(
     app: AppHandle,
     database_url: String,
@@ -506,7 +611,7 @@ pub async fn project_action(
     action: ProjectAction,
 ) -> Result<LocalToolResult, String> {
     let project = find_project(&app_pool(app, database_url).await?, id).await?;
-    tauri::async_runtime::spawn_blocking(move || run_action(&project.data.path, action))
+    tauri::async_runtime::spawn_blocking(move || run_action(project.data.path.as_deref(), action))
         .await
         .map_err(database_error)
 }
@@ -533,11 +638,12 @@ mod tests {
     fn input(path: &Path, name: &str) -> ProjectInput {
         ProjectInput {
             name: name.into(),
-            path: path.display().to_string(),
+            path: Some(path.display().to_string()),
             description: "  Descrição  ".into(),
             category: "Ferramentas".into(),
             technologies: vec![" Rust ".into(), "rust".into(), "".into()],
             repository_url: Some("https://example.org/local/projeto".into()),
+            github: None,
         }
     }
 
@@ -554,6 +660,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn migrates_existing_projects_and_links_then_saves_github_only_and_links_a_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let pool = connect(&temp.path().join("test.sqlite")).await;
+        ensure_schema(&pool).await.unwrap();
+        sqlx::raw_sql("DROP TABLE project_conversations; DROP TABLE projects; DELETE FROM schema_migrations WHERE version=6;")
+            .execute(&pool).await.unwrap();
+        sqlx::raw_sql(MIGRATION).execute(&pool).await.unwrap();
+        sqlx::raw_sql("INSERT INTO conversations (id,title) VALUES ('previous','Conversa'); INSERT INTO messages (conversation_id,id,position,role,content) VALUES ('previous','text',0,'user','Histórico preservado'); INSERT INTO projects (id,name,path,description,category,technologies,favorite) VALUES (22,'Antigo','/pasta/original','Texto editado','Categoria','[\"Rust\"]',1); INSERT INTO project_conversations VALUES ('previous',22);")
+            .execute(&pool).await.unwrap();
+        ensure_schema(&pool).await.unwrap();
+        let catalog = load_catalog(&pool).await.unwrap();
+        assert_eq!(catalog.links["previous"], 22);
+        assert_eq!(catalog.projects[0].data.description, "Texto editado");
+        assert_eq!(
+            catalog.projects[0].data.path.as_deref(),
+            Some("/pasta/original")
+        );
+        assert!(catalog.projects[0].favorite);
+        let history: String = sqlx::query_scalar("SELECT content FROM messages WHERE id='text'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(history, "Histórico preservado");
+
+        let mut input = input(temp.path(), "Nome escolhido");
+        input.path = None;
+        assert!(save_project(&pool, None, &input).await.is_err());
+        input.repository_url = Some("git@github.com:example/projeto.git".into());
+        input.github = Some(
+            serde_json::from_value(serde_json::json!({
+                "url":"https://github.com/example/projeto", "fullName":"example/projeto",
+                "name":"projeto", "description":"descrito no GitHub", "language":"Rust",
+                "languages":["Rust","JavaScript"], "topics":["teste"], "visibility":"private",
+                "updatedAt":"2025-06-01T00:00:00Z", "fetchedAt": 1234
+            }))
+            .unwrap(),
+        );
+        let linked = save_project(&pool, None, &input).await.unwrap();
+        assert!(linked.id > 22);
+        assert!(linked.data.path.is_none());
+        assert_eq!(linked.data.name, "Nome escolhido");
+        assert_eq!(linked.data.description, "Descrição");
+        assert_eq!(linked.data.category, "Ferramentas");
+        assert_eq!(linked.data.github.unwrap().fetched_at, 1234);
+        let result = serde_json::to_value(run_action(None, ProjectAction::OpenCode)).unwrap();
+        assert_eq!(result["status"], "not_found");
+        link_conversation(&pool, "previous", Some(linked.id))
+            .await
+            .unwrap();
+        input.path = Some(temp.path().display().to_string());
+        input.github = None;
+        let linked = save_project(&pool, Some(linked.id), &input).await.unwrap();
+        assert_eq!(linked.data.path.as_deref(), temp.path().to_str());
+        assert_eq!(linked.data.github.unwrap().fetched_at, 1234);
+        assert_eq!(
+            load_catalog(&pool).await.unwrap().links["previous"],
+            linked.id
+        );
+        input.repository_url = Some("https://github.com/example/outro".into());
+        let changed = save_project(&pool, Some(linked.id), &input).await.unwrap();
+        assert!(changed.data.github.is_none());
+        remove_project(&pool, linked.id).await.unwrap();
+        assert!(temp.path().exists());
+    }
+
+    #[tokio::test]
     async fn stores_projects_and_links_across_reopen_and_preserves_conversation_and_files() {
         let temp = tempfile::tempdir().unwrap();
         let database_file = temp.path().join("test.sqlite");
@@ -563,7 +735,7 @@ mod tests {
         let pool = connect(&database_file).await;
         ensure_schema(&pool).await.unwrap();
         // Model an existing v4 database with conversations before the projects migration.
-        sqlx::raw_sql("DROP TABLE project_conversations; DROP TABLE projects; DELETE FROM schema_migrations WHERE version = 5; INSERT INTO conversations (id, title) VALUES ('chat-a', 'Histórico'), ('chat-b', 'Outra conversa'); INSERT INTO messages (conversation_id, id, position, role, content) VALUES ('chat-a', 'm1', 0, 'user', 'Mensagem anterior');")
+        sqlx::raw_sql("DROP TABLE project_conversations; DROP TABLE projects; DELETE FROM schema_migrations WHERE version >= 5; INSERT INTO conversations (id, title) VALUES ('chat-a', 'Histórico'), ('chat-b', 'Outra conversa'); INSERT INTO messages (conversation_id, id, position, role, content) VALUES ('chat-a', 'm1', 0, 'user', 'Mensagem anterior');")
             .execute(&pool).await.unwrap();
         ensure_schema(&pool).await.unwrap();
 
@@ -581,14 +753,14 @@ mod tests {
         let moving = temp.path().join("Novo caminho");
         fs::rename(&folder, &moving).unwrap();
         assert!(
-            registered_root(&first.data.path)
+            registered_root(first.data.path.as_deref().unwrap())
                 .unwrap_err()
                 .contains("Pasta indisponível")
         );
         data.name = "Projeto atualizado".into();
         let unchanged = save_project(&pool, Some(first.id), &data).await.unwrap();
         assert_eq!(unchanged.data.path, first.data.path);
-        data.path = moving.display().to_string();
+        data.path = Some(moving.display().to_string());
         save_project(&pool, Some(first.id), &data).await.unwrap();
         let flags = update_flags(&pool, first.id, Some(true), Some(true))
             .await
@@ -610,7 +782,7 @@ mod tests {
         assert!(catalog.projects[0].favorite && catalog.projects[0].archived);
         assert_eq!(catalog.links, HashMap::from([("chat-a".into(), first.id)]));
         assert_eq!(
-            registered_root(&catalog.projects[0].data.path).unwrap(),
+            registered_root(catalog.projects[0].data.path.as_deref().unwrap()).unwrap(),
             moving
         );
 
@@ -655,13 +827,19 @@ mod tests {
         assert_eq!(suggestions.technologies, ["Rust"]);
         assert_eq!(suggestions.files, ["Cargo.toml"]);
         assert!(root_readme(&root).unwrap().is_none());
-        let missing =
-            serde_json::to_value(run_action(&suggestions.path, ProjectAction::ReadReadme)).unwrap();
+        let missing = serde_json::to_value(run_action(
+            Some(&suggestions.path),
+            ProjectAction::ReadReadme,
+        ))
+        .unwrap();
         assert_eq!(missing["status"], "not_found");
 
         fs::write(root.join("ReadMe.MD"), "Documento da raiz").unwrap();
-        let result =
-            serde_json::to_value(run_action(&suggestions.path, ProjectAction::ReadReadme)).unwrap();
+        let result = serde_json::to_value(run_action(
+            Some(&suggestions.path),
+            ProjectAction::ReadReadme,
+        ))
+        .unwrap();
         assert_eq!(result["status"], "success");
         assert_eq!(result["content"], "Documento da raiz");
         assert!(canonical_folder(&root.join("Cargo.toml")).is_err());
