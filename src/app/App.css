@@ -82,6 +82,7 @@ button {
   min-height: 0;
   place-items: center;
   touch-action: none;
+  -webkit-user-select: none;
   user-select: none;
   cursor: col-resize;
   background: transparent;
@@ -634,6 +635,7 @@ button {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
 }
 .breadcrumbs strong:focus-visible {
@@ -710,6 +712,13 @@ button {
   overflow: auto;
   padding: 16px 3px;
   scrollbar-width: thin;
+}
+.welcome-wrap::-webkit-scrollbar {
+  width: 6px;
+}
+.welcome-wrap::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--muted);
 }
 .welcome-mark {
   color: var(--accent);
@@ -799,7 +808,6 @@ button {
   min-width: 0;
   flex: 0 0 auto;
   flex-direction: column;
-  align-items: center;
 }
 .composer-wrap {
   z-index: 1;
