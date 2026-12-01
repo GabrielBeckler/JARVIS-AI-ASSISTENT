@@ -1,5 +1,7 @@
 #[cfg(target_os = "linux")]
 mod firefox;
+#[cfg(target_os = "linux")]
+mod linux;
 
 use std::collections::HashSet;
 
@@ -34,26 +36,48 @@ const PRIVATE_PARAMETERS: &[&str] = &[
     "cpf",
 ];
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BrowserMode {
     Tab,
     Window,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Engine {
     Web,
     Youtube,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum BrowserTarget {
     Url { url: String },
     Search { query: String, engine: Engine },
     Blank,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedBrowserTarget {
+    #[serde(flatten)]
+    pub target: BrowserTarget,
+    pub mode: BrowserMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopApplication {
+    Spotify,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopLaunch {
+    Launched,
+    Unavailable,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -220,6 +244,28 @@ pub async fn browser_open(
     {
         let _ = (request, mode, url);
         Err("A navegação do J está disponível no Linux.".into())
+    }
+}
+
+#[tauri::command]
+pub async fn browser_open_application(
+    application: DesktopApplication,
+    request_id: String,
+) -> Result<DesktopLaunch, String> {
+    let request = RequestCancellation::begin(&request_id);
+    #[cfg(target_os = "linux")]
+    {
+        let cancellation = request.token.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            linux::open_application(application, &cancellation)
+        })
+        .await
+        .map_err(|_| "Não consegui concluir a abertura do aplicativo.")?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (request, application);
+        Ok(DesktopLaunch::Unavailable)
     }
 }
 

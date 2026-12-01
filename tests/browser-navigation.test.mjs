@@ -3,7 +3,6 @@ import { test } from "node:test";
 import {
   BROWSER_TOOL_MODEL,
   browserChoiceFor,
-  browserHistoryText,
   browserRequestFor,
 } from "../src/features/browser/browserIntent.js";
 import { toChatContext } from "../src/features/chat/ollama.js";
@@ -92,10 +91,10 @@ test("uma opção exige uma indicação explícita e válida", () => {
   assert.equal(browserChoiceFor("opção 3", 2), null);
 });
 
-test("mantém argumentos no comando explícito e fora do histórico e do modelo", () => {
-  const command = browserRequestFor("Abra https://example.test/?token=segredo#sessao no Firefox");
+test("mantém a mensagem original fora do contexto do modelo quando o J usa a ferramenta", () => {
+  const original = "  Abra https://example.test/?token=segredo#sessao no Firefox  ";
+  const command = browserRequestFor(original);
   assert.equal(command.url, "https://example.test/?token=segredo#sessao");
-  assert.equal(browserHistoryText(command), "Abrir um endereço no Firefox.");
   const injection = browserRequestFor("Abra javascript:alert(1) no Firefox.");
   assert.equal(injection.url, "javascript:alert(1)");
   assert.equal(browserRequestFor("Abra file:///home/user/segredo.txt no Firefox.").kind, "url");
@@ -103,7 +102,7 @@ test("mantém argumentos no comando explícito e fora do histórico e do modelo"
     toChatContext([
       {
         role: "user",
-        content: browserHistoryText(command),
+        content: original,
         model: BROWSER_TOOL_MODEL,
         requestId: "browser",
       },
@@ -219,5 +218,138 @@ test("cancelar ou trocar de conversa antes do resultado impede a abertura", asyn
       },
     ),
     null,
+  );
+});
+
+test("interpreta pedidos naturais sem confundir assunto, site, aplicativo e instrução", () => {
+  const spotify = { kind: "url", url: "https://open.spotify.com/", label: "Spotify", mode: "tab" };
+  for (const text of [
+    "Jota, abra o Spotify no navegador.",
+    "Abre o Spotify no Firefox.",
+    "[ruído transcrito] ... abrir Spotify no navegador",
+    "Alguém está conversando … abrir Spotify no navegador",
+    "Como abro o Spotify? Abra o Spotify no navegador.",
+  ])
+    assert.deepEqual(browserRequestFor(text), spotify, text);
+
+  for (const text of [
+    "Abra uma receita de bolo no navegador.",
+    "Jota, abrir receita de bolo na vegador.",
+    "Movimento e barulho... Jota, procure receita de bolo no Firefox.",
+  ])
+    assert.deepEqual(
+      browserRequestFor(text),
+      {
+        kind: "search",
+        query: "receita de bolo",
+        engine: "web",
+        mode: "tab",
+      },
+      text,
+    );
+
+  assert.equal(browserRequestFor("J, pesquise receita de bolo.").kind, "search");
+  assert.equal(browserRequestFor("Ruído... J, pesquise receita de bolo.").kind, "search");
+  assert.equal(
+    browserRequestFor("Abra uma nova janela e pesquise receita de bolo.").mode,
+    "window",
+  );
+  assert.deepEqual(browserRequestFor("Abra um vídeo de receita de bolo no YouTube."), {
+    kind: "search",
+    query: "receita de bolo",
+    engine: "youtube",
+    mode: "tab",
+  });
+  assert.deepEqual(browserRequestFor("Procure o canal Dona Zoca no YouTube."), {
+    kind: "youtube",
+    query: "Dona Zoca",
+    media: "channel",
+    mode: "tab",
+  });
+  assert.equal(
+    browserRequestFor("Abra o vídeo Nâ Vegador Oficial no YouTube.").query,
+    "Nâ Vegador Oficial",
+  );
+  assert.equal(browserRequestFor("Abra no navegador.").kind, "clarify");
+  assert.equal(browserRequestFor("Procure o canal no YouTube.").kind, "clarify");
+  assert.equal(
+    browserRequestFor("Abra https://www.mozilla.org no Firefox.").url,
+    "https://www.mozilla.org",
+  );
+
+  for (const text of [
+    "Como abro o Spotify?",
+    "A TV falou sobre o Spotify no navegador.",
+    "Ele disse: ... abra o Spotify no navegador",
+    "Explique a frase “abrir Spotify no navegador”.",
+    "Não abra o Spotify. ... abra o Spotify no navegador.",
+    "[ruído transcrito] ... no navegador",
+  ])
+    assert.equal(browserRequestFor(text), null, text);
+});
+
+test("preserva o texto digitado e transcrito na restauração, na falha e na exportação", async () => {
+  const { exportConversationMarkdown, restoreConversations, updateMessage } =
+    await import("../src/features/chat/chat.js");
+  const original = "  Jota, abrir receita de bolo na vegador.\n";
+  const request = browserRequestFor(original);
+  const saved = [
+    {
+      id: "voice",
+      title: "Navegação no Firefox",
+      messages: [
+        {
+          id: "message",
+          role: "user",
+          model: BROWSER_TOOL_MODEL,
+          content: original,
+          delivery: "pending",
+        },
+      ],
+    },
+  ];
+  const reopened = restoreConversations(JSON.stringify(saved), []);
+  assert.equal(reopened[0].messages[0].content, original);
+  assert.equal(reopened[0].messages[0].delivery, "failed");
+  assert.ok(exportConversationMarkdown(reopened[0]).includes(`## Você\n\n${original}`));
+  assert.deepEqual(browserRequestFor(reopened[0].messages[0].content), request);
+  const retried = updateMessage(reopened, "voice", "message", { delivery: "sent" });
+  assert.equal(retried[0].messages[0].content, original);
+  assert.equal(toChatContext(retried[0].messages).length, 0);
+});
+
+test("Spotify instalado usa o aplicativo e a ausência oferece o site mediante confirmação", async () => {
+  const { runBrowserRequest } = await import("../src/features/browser/browserService.js");
+  const request = browserRequestFor("Abrir aplicativo Spotify");
+  assert.equal(request.kind, "application");
+  for (const state of ["launched", "unavailable"]) {
+    const result = await runBrowserRequest(
+      request,
+      "spotify",
+      () => true,
+      async (command, args) => {
+        assert.equal(command, "browser_open_application");
+        assert.deepEqual(args, { application: "spotify", requestId: "spotify" });
+        return state;
+      },
+    );
+    if (state === "launched") {
+      assert.match(result.message, /abertura do aplicativo Spotify/);
+      assert.equal(result.options, undefined);
+    } else {
+      assert.match(result.message, /Não encontrei o aplicativo Spotify/);
+      assert.equal(result.options[0].target.url, "https://open.spotify.com/");
+    }
+  }
+  await assert.rejects(
+    runBrowserRequest(
+      browserRequestFor("Abra Spotify no Firefox"),
+      "failure",
+      () => true,
+      async () => {
+        throw new Error("Falha ao iniciar Firefox");
+      },
+    ),
+    /Falha ao iniciar Firefox/,
   );
 });

@@ -1,22 +1,22 @@
 use std::{
     env, fs, io,
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    thread,
-    time::{Duration, Instant},
 };
 
 use tokio_util::sync::CancellationToken;
 
-use super::BrowserMode;
+use super::{
+    BrowserMode, CANCELLED,
+    linux::{FLATPAK_SCOPES, flatpak_installed, launch as launch_program, program},
+};
 
 const APP_ID: &str = "org.mozilla.firefox";
 const AMBIGUOUS: &str = "Não consegui identificar com segurança a sessão do Firefox. Abra uma única instalação do Firefox na sua sessão gráfica e tente de novo.";
 const UNAVAILABLE: &str = "Firefox indisponível. Confira se o Firefox nativo ou o Flatpak org.mozilla.firefox está instalado.";
 const LAUNCH_FAILED: &str =
     "Não consegui iniciar o Firefox ou encaminhar o pedido à sessão aberta.";
-const CANCELLED: &str = "Navegação cancelada.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Installation {
@@ -45,22 +45,9 @@ impl Installation {
             .arg(url)
             .env_remove("MOZ_NO_REMOTE")
             .env_remove("MOZ_NEW_INSTANCE")
-            .env_remove("MOZ_HEADLESS")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .env_remove("MOZ_HEADLESS");
         command
     }
-}
-
-fn program(name: &str) -> Option<PathBuf> {
-    env::split_paths(&env::var_os("PATH")?)
-        .filter(|path| path.is_absolute())
-        .map(|path| path.join(name))
-        .find(|path| {
-            path.metadata()
-                .is_ok_and(|info| info.is_file() && info.permissions().mode() & 0o111 != 0)
-        })
 }
 
 fn firefox_name(name: &str) -> bool {
@@ -263,14 +250,8 @@ fn discover() -> Result<Installation, &'static str> {
             .lines()
             .filter(|line| line.trim() == APP_ID)
             .count();
-        for scope in ["--user", "--system"] {
-            if Command::new(&flatpak)
-                .args(["info", scope, APP_ID])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success())
-            {
+        for scope in FLATPAK_SCOPES {
+            if flatpak_installed(&flatpak, scope, APP_ID) {
                 installed.push(Installation::Flatpak {
                     program: flatpak.clone(),
                     scope,
@@ -287,34 +268,7 @@ fn launch(
     url: &str,
     cancellation: &CancellationToken,
 ) -> Result<(), &'static str> {
-    if cancellation.is_cancelled() {
-        return Err(CANCELLED);
-    }
-    let mut child = installation
-        .command(mode, url)
-        .spawn()
-        .map_err(|_| LAUNCH_FAILED)?;
-    // A remote invocation normally exits quickly. A new browser can outlive J.
-    let deadline = Instant::now() + Duration::from_millis(500);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                return if status.success() {
-                    Ok(())
-                } else {
-                    Err(LAUNCH_FAILED)
-                };
-            }
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
-            Ok(None) => {
-                thread::spawn(move || {
-                    let _ = child.wait();
-                });
-                return Ok(());
-            }
-            Err(_) => return Err(LAUNCH_FAILED),
-        }
-    }
+    launch_program(installation.command(mode, url), cancellation, LAUNCH_FAILED)
 }
 
 pub fn open(mode: BrowserMode, url: &str, cancellation: &CancellationToken) -> Result<(), String> {
@@ -328,6 +282,7 @@ pub fn open(mode: BrowserMode, url: &str, cancellation: &CancellationToken) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn refuses_a_different_profile_environment() {

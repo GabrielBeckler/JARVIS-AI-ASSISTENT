@@ -5,6 +5,8 @@ use std::{collections::HashSet, future::Future, time::Duration};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_sql::{DbInstances, DbPool};
 
+use crate::browser::SavedBrowserTarget;
+
 const DATABASE_FILE: &str = "jarvis.db";
 const IMPORT_KEY: &str = "legacy_conversations_v1";
 const MIGRATION_V1: &str = r#"
@@ -102,6 +104,8 @@ pub struct ChatMessage {
     pub delivery: Option<String>,
     #[serde(default)]
     pub metrics: Option<MessageMetrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_browser_target: Option<SavedBrowserTarget>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -335,6 +339,9 @@ fn decode_legacy_message(
         request_id,
         delivery,
         metrics,
+        selected_browser_target: object
+            .get("selectedBrowserTarget")
+            .and_then(|target| serde_json::from_value(target.clone()).ok()),
     })
 }
 
@@ -421,6 +428,14 @@ async fn ensure_schema(pool: &SqlitePool) -> Result<(), String> {
         .await
         .map_err(database_error)?;
     }
+    if version.unwrap_or(0) < 4 {
+        sqlx::query("ALTER TABLE messages ADD COLUMN selected_browser_target TEXT")
+            .execute(&mut *transaction)
+            .await
+            .map_err(database_error)?;
+        sqlx::query("INSERT INTO schema_migrations (version, description) VALUES (4, 'selected_browser_target')")
+            .execute(&mut *transaction).await.map_err(database_error)?;
+    }
     transaction.commit().await.map_err(database_error)
 }
 
@@ -468,7 +483,7 @@ async fn insert_message(
     message: &ChatMessage,
 ) -> Result<(), String> {
     let metrics = message.metrics.as_ref();
-    sqlx::query("INSERT INTO messages (conversation_id, id, position, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second, search_ms, context_ms, generation_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)")
+    sqlx::query("INSERT INTO messages (conversation_id, id, position, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second, search_ms, context_ms, generation_ms, selected_browser_target) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)")
         .bind(conversation_id).bind(&message.id).bind(position as i64).bind(message.role.as_str()).bind(&message.content)
         .bind(&message.model).bind(message.created_at).bind(&message.request_id).bind(&message.delivery)
         .bind(metrics.and_then(|metrics| metrics.first_content_ms))
@@ -478,6 +493,7 @@ async fn insert_message(
         .bind(metrics.and_then(|metrics| metrics.search_ms))
         .bind(metrics.and_then(|metrics| metrics.context_ms))
         .bind(metrics.and_then(|metrics| metrics.generation_ms))
+        .bind(message.selected_browser_target.as_ref().map(serde_json::to_string).transpose().map_err(database_error)?)
         .execute(&mut **transaction).await.map_err(database_error)?;
     Ok(())
 }
@@ -515,7 +531,7 @@ async fn save_pool(pool: &SqlitePool, conversations: &[ChatConversation]) -> Res
             .execute(&mut *transaction).await.map_err(database_error)?;
         for (message_position, message) in conversation.messages.iter().enumerate() {
             let metrics = message.metrics.as_ref();
-            sqlx::query("INSERT INTO messages (conversation_id, id, position, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second, search_ms, context_ms, generation_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) ON CONFLICT(conversation_id, id) DO UPDATE SET position=excluded.position, role=excluded.role, content=excluded.content, model=excluded.model, created_at=excluded.created_at, request_id=excluded.request_id, delivery=excluded.delivery, first_content_ms=excluded.first_content_ms, total_elapsed_ms=excluded.total_elapsed_ms, ollama_total_ms=excluded.ollama_total_ms, tokens_per_second=excluded.tokens_per_second, search_ms=excluded.search_ms, context_ms=excluded.context_ms, generation_ms=excluded.generation_ms")
+            sqlx::query("INSERT INTO messages (conversation_id, id, position, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second, search_ms, context_ms, generation_ms, selected_browser_target) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) ON CONFLICT(conversation_id, id) DO UPDATE SET position=excluded.position, role=excluded.role, content=excluded.content, model=excluded.model, created_at=excluded.created_at, request_id=excluded.request_id, delivery=excluded.delivery, first_content_ms=excluded.first_content_ms, total_elapsed_ms=excluded.total_elapsed_ms, ollama_total_ms=excluded.ollama_total_ms, tokens_per_second=excluded.tokens_per_second, search_ms=excluded.search_ms, context_ms=excluded.context_ms, generation_ms=excluded.generation_ms, selected_browser_target=excluded.selected_browser_target")
                 .bind(&conversation.id).bind(&message.id).bind(message_position as i64).bind(message.role.as_str()).bind(&message.content)
                 .bind(&message.model).bind(message.created_at).bind(&message.request_id).bind(&message.delivery)
                 .bind(metrics.and_then(|metrics| metrics.first_content_ms))
@@ -525,6 +541,7 @@ async fn save_pool(pool: &SqlitePool, conversations: &[ChatConversation]) -> Res
                 .bind(metrics.and_then(|metrics| metrics.search_ms))
                 .bind(metrics.and_then(|metrics| metrics.context_ms))
                 .bind(metrics.and_then(|metrics| metrics.generation_ms))
+        .bind(message.selected_browser_target.as_ref().map(serde_json::to_string).transpose().map_err(database_error)?)
                 .execute(&mut *transaction).await.map_err(database_error)?;
         }
     }
@@ -541,7 +558,7 @@ async fn load_pool(pool: &SqlitePool) -> Result<Vec<ChatConversation>, String> {
     let mut conversations = Vec::with_capacity(conversation_rows.len());
     for row in conversation_rows {
         let id: String = row.try_get("id").map_err(database_error)?;
-        let message_rows = sqlx::query("SELECT id, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second, search_ms, context_ms, generation_ms FROM messages WHERE conversation_id = ?1 ORDER BY position, rowid")
+        let message_rows = sqlx::query("SELECT id, role, content, model, created_at, request_id, delivery, first_content_ms, total_elapsed_ms, ollama_total_ms, tokens_per_second, search_ms, context_ms, generation_ms, selected_browser_target FROM messages WHERE conversation_id = ?1 ORDER BY position, rowid")
             .bind(&id).fetch_all(&mut *transaction).await.map_err(database_error)?;
         let mut messages = Vec::with_capacity(message_rows.len());
         for message in message_rows {
@@ -592,6 +609,10 @@ async fn load_pool(pool: &SqlitePool) -> Result<Vec<ChatConversation>, String> {
                 request_id: message.try_get("request_id").map_err(database_error)?,
                 delivery: message.try_get("delivery").map_err(database_error)?,
                 metrics,
+                selected_browser_target: message
+                    .try_get::<Option<String>, _>("selected_browser_target")
+                    .map_err(database_error)?
+                    .and_then(|target| serde_json::from_str(&target).ok()),
             });
         }
         conversations.push(ChatConversation {
@@ -669,7 +690,7 @@ mod tests {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert_eq!(versions, vec![1, 2, 3]);
+        assert_eq!(versions, vec![1, 2, 3, 4]);
         let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
             .fetch_one(&pool)
             .await
@@ -766,6 +787,7 @@ mod tests {
                     created_at: Some(42),
                     request_id: Some("same-request".into()),
                     delivery: Some("sent".into()),
+                    selected_browser_target: None,
                     metrics: Some(MessageMetrics {
                         first_content_ms: Some(250.0),
                         total_elapsed_ms: Some(900.0),
@@ -784,6 +806,7 @@ mod tests {
                     created_at: Some(43),
                     request_id: Some("same-request".into()),
                     delivery: Some("sent".into()),
+                    selected_browser_target: None,
                     metrics: None,
                 },
             ],
@@ -810,11 +833,19 @@ mod tests {
             messages: vec![ChatMessage {
                 id: "q".into(),
                 role: ChatRole::User,
-                content: "Conteúdo preservado".into(),
-                model: None,
+                content: "  Jota, abrir receita de bolo na vegador.\n".into(),
+                model: Some("Navegação".into()),
                 created_at: None,
                 request_id: None,
-                delivery: Some("sent".into()),
+                delivery: Some("failed".into()),
+                selected_browser_target: Some(SavedBrowserTarget {
+                    target: crate::browser::BrowserTarget::Search {
+                        query: "receita de bolo".into(),
+                        engine: crate::browser::Engine::Web,
+                    },
+                    mode: crate::browser::BrowserMode::Window,
+                    label: None,
+                }),
                 metrics: None,
             }],
         };

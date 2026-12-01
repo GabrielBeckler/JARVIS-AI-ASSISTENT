@@ -4,7 +4,6 @@ import { Icon } from "../components/Icon";
 import {
   BROWSER_TOOL_MODEL,
   browserChoiceFor,
-  browserHistoryText,
   browserRequestFor,
 } from "../features/browser/browserIntent.js";
 import { runBrowserRequest, type BrowserChoice } from "../features/browser/browserService.js";
@@ -203,8 +202,9 @@ function App() {
   const acceptDictation = useCallback((id: string, text: string) => {
     dictatedDrafts.current.add(id);
     setDraftsByConversation((drafts) => {
-      const previous = getConversationDraft(drafts, id).trimEnd();
-      return setConversationDraft(drafts, id, previous ? `${previous}\n${text}` : text);
+      const previous = getConversationDraft(drafts, id);
+      const separator = previous && !previous.endsWith("\n") ? "\n" : "";
+      return setConversationDraft(drafts, id, previous + separator + text);
     });
     textarea.current?.focus({ preventScroll: true });
   }, []);
@@ -758,23 +758,32 @@ function App() {
     if (browserSelection && browserSelection.messageId !== pendingBrowserChoice?.messageId) return;
     const content = browserSelection
       ? ""
-      : (spoken?.content.trim() ?? localSelection?.path ?? retrying?.content ?? draft.trim());
+      : (spoken?.content ?? localSelection?.path ?? retrying?.content ?? draft);
     const optionIndex =
       browserSelection?.index ??
-      (pendingBrowserChoice
+      (!retrying && !localSelection && pendingBrowserChoice
         ? browserChoiceFor(content, pendingBrowserChoice.options.length)
         : null);
     const browserOption =
       optionIndex === null ? undefined : pendingBrowserChoice?.options[optionIndex];
     if (browserSelection && !browserOption) return;
-    if (!content && !browserOption) return;
+    if (!content.trim() && !browserOption) return;
+    const selectedBrowserTarget = browserOption?.target ?? retrying?.selectedBrowserTarget;
     const browserRequest = localSelection
       ? null
-      : (browserOption?.target ?? browserRequestFor(content));
-    const storedContent = browserRequest ? browserHistoryText(browserRequest) : content;
+      : (selectedBrowserTarget ??
+        browserRequestFor(content) ??
+        (retrying?.model === BROWSER_TOOL_MODEL
+          ? {
+              kind: "clarify" as const,
+              message: "Informe novamente o que você quer abrir ou pesquisar.",
+            }
+          : null));
+    const storedContent = browserSelection && browserOption ? browserOption.title : content;
+    const prompt = content.trim();
     const choiceId = localSelection?.messageId ?? pendingLocalMessage?.id;
     const choice = choiceId ? localChoices[choiceId] : undefined;
-    const parsed = browserRequest ? null : localRequestFor(content, choice?.intent);
+    const parsed = browserRequest ? null : localRequestFor(prompt, choice?.intent);
     const choicePath =
       localSelection?.path ??
       (parsed?.intent === choice?.intent ? parsed?.selectedPath : undefined);
@@ -803,7 +812,7 @@ function App() {
     const history = retrying
       ? conversation.messages.slice(0, conversation.messages.indexOf(retrying))
       : conversation.messages;
-    const plan = localIntent || browserRequest ? null : planChatRequest(content, history);
+    const plan = localIntent || browserRequest ? null : planChatRequest(prompt, history);
     const toolModel = browserRequest
       ? BROWSER_TOOL_MODEL
       : localIntent
@@ -824,6 +833,7 @@ function App() {
       createdAt: now,
       requestId,
       delivery: "pending",
+      ...(selectedBrowserTarget && { selectedBrowserTarget }),
     };
     if (readAnswer) dictatedQuestions.current.add(userMessage.id!);
     let answer = "";
@@ -902,7 +912,7 @@ function App() {
           title: resolveConversationTitle(
             item.messages.length === 0 && item.title === "Nova conversa" ? undefined : item.title,
             item.messages,
-            storedContent,
+            browserRequest ? "Navegação no Firefox" : prompt,
           ),
           updatedAt: now,
           messages,
@@ -915,15 +925,22 @@ function App() {
         const result = await runBrowserRequest(browserRequest, requestId, isCurrent).catch(
           (error: unknown) => ({
             message:
-              typeof error === "string" ? error : "Falha ao preparar a navegação no Firefox.",
+              typeof error === "string"
+                ? error
+                : error instanceof Error
+                  ? error.message
+                  : "Falha ao preparar a navegação.",
             options: undefined,
+            failed: true as const,
           }),
         );
         if (!result || !isCurrent()) return;
         const assistantMessageId = crypto.randomUUID();
         const completedAt = Date.now();
         setConversations((items) => {
-          const sent = updateMessage(items, conversationId, userMessage.id!, { delivery: "sent" });
+          const sent = updateMessage(items, conversationId, userMessage.id!, {
+            delivery: result.failed ? "failed" : "sent",
+          });
           return appendAssistantOnce(sent, conversationId, requestId, {
             id: assistantMessageId,
             role: "assistant",
@@ -944,7 +961,7 @@ function App() {
           }));
         }
         if (readAnswer) {
-          dictatedQuestions.current.delete(userMessage.id!);
+          if (!result.failed) dictatedQuestions.current.delete(userMessage.id!);
           spoken?.onFirstText();
           voice.finishReply(requestId, result.message);
         }
@@ -1068,7 +1085,7 @@ function App() {
       }
       if (!plan) return;
       const contextStartedAt = performance.now();
-      const prepared = await prepareChatRequest(content, history, plan, {
+      const prepared = await prepareChatRequest(prompt, history, plan, {
         dictated: readAnswer,
         getSnapshot: () => getSystemSnapshot(true),
         isCurrent,

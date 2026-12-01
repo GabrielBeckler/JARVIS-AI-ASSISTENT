@@ -238,18 +238,24 @@ Um HTTP 200 confirma o acesso. Para HTTP 401, confira a chave criada em ollama.c
 No Fedora KDE, instale o Firefox nativo ou o Flatpak `org.mozilla.firefox` e inicie o J com `npm run tauri dev`. Digite um comando ou diga-o usando o Ditado ou a Conversa por voz. Em Ditado, revise e envie a transcrição. Em Conversa por voz, o J envia o pedido e lê o resultado automaticamente.
 
 - “Jota, abra o ChatGPT no navegador.”
+- “Jota, abra o Spotify no navegador.”
 - “Abra https://www.mozilla.org no Firefox.”
 - “Jota, abra o YouTube.”
 - “Jota, pesquise inteligência artificial na educação.”
 - “Jota, pesquise receitas de pão em uma nova janela.”
+- “Abra uma receita de bolo no navegador.”
+- “Abra uma nova janela e pesquise receita de bolo.”
 - “Jota, abra o canal Alô Zoca no YouTube.”
+- “Procure o canal Dona Zoca no YouTube.”
 - “Jota, abra o vídeo *nome do vídeo* no YouTube.”
 
 O J solicita uma aba por padrão. Para uma nova janela, diga “em uma nova janela”. O Firefox pode iniciar com o perfil padrão quando há uma só instalação e nenhuma sessão aberta. Quando uma instalação está em uso, o J tenta reutilizar a sessão gráfica existente. Se houver instalações ou sessões concorrentes, ou se o Firefox foi iniciado com um perfil explícito que o J não consegue reutilizar com segurança, deixe apenas a instalação desejada aberta em uma sessão padrão. O J confirma o encaminhamento do comando ao Firefox. O carregamento das páginas e a reprodução de vídeos ficam a cargo do navegador. [Parâmetros do Firefox](https://firefox-source-docs.mozilla.org/browser/CommandLineParameters.html) · [Referência do Flatpak](https://docs.flatpak.org/en/latest/flatpak-command-reference.html)
 
 “Pesquise [assunto]” abre resultados no DuckDuckGo. Para receber uma resposta com evidências no chat, diga “pesquise na web e cite fontes”. Na busca por um canal ou vídeo, o J usa o serviço de pesquisa configurado na seção [Pesquisa na web](#pesquisa-na-web). Se aparecerem opções, clique no nome ou diga “abra a segunda opção”. Se a busca falhar ou não houver correspondência confiável, o J oferece pesquisar no próprio YouTube. Você pode cancelar uma navegação em andamento ou trocar de conversa durante a busca. Pedidos já encaminhados ao Firefox podem aparecer no navegador.
 
-“Abra o aplicativo ChatGPT” oferece o site para confirmação. A abertura direta de aplicativos de desktop está disponível para o Firefox. As ações se limitam a abrir páginas e pesquisas. No histórico do J ficam resumos da ação, e os termos, endereços informados e alternativas permanecem em memória durante o uso. O Firefox e os serviços de pesquisa seguem suas próprias configurações de histórico. Consultas contendo arquivos locais, caminhos ou credenciais identificáveis são recusadas.
+“Abra o aplicativo Spotify” procura o executável `spotify` ou o Flatpak `com.spotify.Client`. Quando o aplicativo está ausente, o J oferece abrir o Web Player e aguarda confirmação. “Abra o Spotify no navegador” abre diretamente o Web Player. “Abra o aplicativo ChatGPT” oferece o site para confirmação. [Spotify para Linux](https://www.spotify.com/ag/download/linux/) · [Spotify no Flathub](https://flathub.org/en/apps/com.spotify.Client)
+
+O histórico e a exportação guardam o texto enviado. O J pode interpretar “na vegador” como destino em um pedido claro e mantém a transcrição recebida no chat. Quando você escolhe uma opção, o J guarda seu destino em um campo separado para permitir uma nova tentativa. Mensagens de navegação ficam fora do contexto do Ollama. A abertura no Firefox e as pesquisas recusam entradas com credenciais identificáveis. O Firefox e os serviços de pesquisa seguem suas próprias configurações de histórico.
 
 ## Conversa por voz no Fedora
 

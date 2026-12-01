@@ -8,4 +8,4 @@ export function runBrowserRequest(
   requestId: string,
   isCurrent: () => boolean,
   call?: (command: string, args: Record<string, unknown>) => Promise<unknown>,
-): Promise<{ message: string; options?: BrowserOption[] } | null>;
+): Promise<{ message: string; options?: BrowserOption[]; failed?: boolean } | null>;

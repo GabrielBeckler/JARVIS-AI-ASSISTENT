@@ -23,15 +23,26 @@ export async function runBrowserRequest(request, requestId, isCurrent, call = in
   if (!isCurrent()) return null;
   if (request.kind === "clarify") return { message: request.message };
   if (request.kind === "application") {
+    if (request.application) {
+      const result = await call("browser_open_application", {
+        application: request.application,
+        requestId,
+      });
+      if (!isCurrent()) return null;
+      if (result === "launched") return { message: "Solicitei a abertura do aplicativo Spotify." };
+      if (result !== "unavailable")
+        throw new Error("Resposta inesperada do lançador de aplicativos.");
+    }
     if (!request.site) {
       return {
-        message:
-          "A abertura de aplicativos de desktop ainda está disponível apenas para o Firefox.",
+        message: "O J pode abrir os aplicativos de desktop Firefox e Spotify.",
       };
     }
     const { label, url } = request.site;
     return {
-      message: `A abertura de aplicativos de desktop está disponível apenas para o Firefox. Quer abrir o site do ${label}?`,
+      message: request.application
+        ? `Não encontrei o aplicativo ${label} instalado. Quer abrir o site?`
+        : `A abertura do aplicativo ${label} ainda está indisponível no J. Quer abrir o site?`,
       options: [
         {
           title: `Abrir o site do ${label}`,

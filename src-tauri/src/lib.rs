@@ -346,6 +346,7 @@ pub fn run() {
             ollama_list_models,
             local_tool_execute,
             browser::browser_open,
+            browser::browser_open_application,
             browser::browser_find_youtube,
             ollama_chat,
             ollama_cancel_chat,

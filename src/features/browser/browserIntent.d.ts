@@ -7,8 +7,12 @@ export type BrowserTarget =
 export type BrowserIntent =
   | BrowserTarget
   | { kind: "youtube"; query: string; media: "channel" | "video"; mode: BrowserMode }
-  | { kind: "application"; mode: BrowserMode; site?: { label: string; url: string } }
+  | {
+      kind: "application";
+      mode: BrowserMode;
+      site?: { label: string; url: string };
+      application?: "spotify";
+    }
   | { kind: "clarify"; message: string };
 export function browserRequestFor(content: string): BrowserIntent | null;
 export function browserChoiceFor(content: string, count: number): number | null;
-export function browserHistoryText(intent: BrowserIntent): string;

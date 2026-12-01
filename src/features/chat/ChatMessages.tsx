@@ -181,7 +181,7 @@ export function ChatMessages({
                   {message.role === "assistant"
                     ? "Resposta interrompida · não será enviada no próximo contexto"
                     : message.model === BROWSER_TOOL_MODEL
-                      ? "Pedido de navegação interrompido"
+                      ? "Navegação interrompida ou com falha"
                       : "Envio falhou · pergunta preservada"}
                 </div>
               )}
@@ -204,17 +204,15 @@ export function ChatMessages({
                   )}
                 </div>
               )}
-              {message.role === "user" &&
-                message.delivery === "failed" &&
-                message.model !== BROWSER_TOOL_MODEL && (
-                  <button
-                    className="retry-message"
-                    onClick={() => onRetry(message.id)}
-                    disabled={Boolean(activeRequestId)}
-                  >
-                    Tentar novamente
-                  </button>
-                )}
+              {message.role === "user" && message.delivery === "failed" && (
+                <button
+                  className="retry-message"
+                  onClick={() => onRetry(message.id)}
+                  disabled={Boolean(activeRequestId)}
+                >
+                  Tentar novamente
+                </button>
+              )}
             </div>
           </article>
         );

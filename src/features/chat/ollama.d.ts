@@ -1,3 +1,4 @@
+import type { BrowserTarget } from "../browser/browserIntent.js";
 import type { OllamaMessage } from "../../services/ollamaService";
 
 export type { OllamaMessage };
@@ -17,6 +18,7 @@ export type StoredMessage = OllamaMessage & {
   requestId?: string;
   delivery?: "pending" | "sent" | "failed";
   metrics?: ChatMetrics;
+  selectedBrowserTarget?: BrowserTarget;
 };
 
 type OllamaModel = { name?: string; model?: string | null };
