@@ -44,3 +44,17 @@ test("restores the stored volume without accepting out-of-range or corrupt value
   assert.equal(restoreVoiceVolume("62"), 62);
   for (const value of [null, "", "   ", "-1", "101", "3.5", "NaN"]) assert.equal(restoreVoiceVolume(value), 100);
 });
+
+test("resumes spoken prose after a closing fence split across fragments", () => {
+  for (const marker of ["`", "~"]) {
+    const fence = marker.repeat(3);
+    const chunks = new SpeechChunks();
+    assert.deepEqual(chunks.push(fence + "js\n" + "const x = 2;\n".repeat(50)), []);
+    const spoken = [];
+    for (const part of [marker, marker, marker, "\n", "Uma frase depois do bloco. "])
+      spoken.push(...chunks.push(part));
+    assert.match(spoken.join(" "), /Há um bloco de código/);
+    assert.equal([...spoken, ...chunks.finish()].join(" "),
+      "Há um bloco de código na resposta. Uma frase depois do bloco.");
+  }
+});

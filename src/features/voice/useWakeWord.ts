@@ -28,6 +28,9 @@ export type VoiceTranscript = {
   text: string;
   sessionId: string | null;
   speechToTextMs: number | null;
+  clipMs: number | null;
+  endpointMs: number | null;
+  transcriptionMs: number | null;
 };
 type WakeSnapshot = {
   revision: number;

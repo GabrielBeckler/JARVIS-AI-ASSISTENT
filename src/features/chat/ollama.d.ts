@@ -31,7 +31,7 @@ export function createLocalChatInstructions(evidence?: {
 export function isModelInstalled(models: readonly OllamaModel[], requestedModel: string): boolean;
 export function toChatContext(messages: readonly StoredMessage[]): OllamaMessage[];
 export function limitChatContext(
-  messages: readonly OllamaMessage[],
+  messages: readonly StoredMessage[],
   maxChars?: number,
 ): OllamaMessage[];
 export function shouldUseFastMode(prompt: string, hasHistory?: boolean): boolean;

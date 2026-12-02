@@ -103,7 +103,7 @@ export function streamOllamaChat(
           ? "Preparando redação"
           : event.type === "preparingResearch"
             ? "Conferindo evidências"
-            : undefined,
+            : "Gerando texto",
       );
   });
   return {

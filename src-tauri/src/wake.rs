@@ -47,6 +47,9 @@ struct WorkerEvent {
     text: Option<String>,
     route: Option<u64>,
     speech_to_text_ms: Option<u64>,
+    clip_ms: Option<u64>,
+    endpoint_ms: Option<u64>,
+    transcription_ms: Option<u64>,
 }
 
 #[derive(Clone, Serialize)]
@@ -56,6 +59,9 @@ struct Transcript {
     text: String,
     session_id: Option<String>,
     speech_to_text_ms: Option<u64>,
+    clip_ms: Option<u64>,
+    endpoint_ms: Option<u64>,
+    transcription_ms: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -380,6 +386,9 @@ fn receive(app: &AppHandle, generation: u64, event: WorkerEvent) {
             text,
             session_id,
             speech_to_text_ms: event.speech_to_text_ms,
+            clip_ms: event.clip_ms,
+            endpoint_ms: event.endpoint_ms,
+            transcription_ms: event.transcription_ms,
         });
     }
     session.publish(app);

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { LOCAL_TOOL_MODEL } from "../src/features/files/localTools.js";
 import assert from "node:assert/strict";
 import {
   appendAssistantOnce,
@@ -62,6 +63,22 @@ test("limits request context to recent complete turns while preserving system in
   ];
   assert.deepEqual(limitChatContext(messages, 64), [messages[0], ...messages.slice(3)]);
   assert.deepEqual(limitChatContext(messages, 1).slice(-1), [messages.at(-1)]);
+});
+
+test("bounds cleaned whole turns and skips pending, partial and paired tool messages", () => {
+  const system = { role: "system", content: "S" };
+  const recent = [{ role: "user", content: "U" }, { role: "assistant", content: "🌿" }];
+  const current = { role: "user", content: "?" };
+  const history = [
+    { role: "user", content: "old" }, system, { role: "assistant", content: "X" },
+    ...recent, { role: "user", content: "path", requestId: "file" },
+    { role: "assistant", content: "files", model: LOCAL_TOOL_MODEL, requestId: "file" },
+    { role: "assistant", content: "partial", delivery: "failed" },
+    { role: "user", content: "unfinished", delivery: "pending" }, current,
+  ];
+  assert.deepEqual(limitChatContext(history, 4), [system, ...recent, current]);
+  assert.deepEqual(limitChatContext(history, 3), [system, current]);
+  assert.deepEqual(limitChatContext(history, 0), [system, current]);
 });
 
 test("uses fast mode for short direct prompts and system follow-ups with or without history", () => {

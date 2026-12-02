@@ -1,5 +1,6 @@
 import { lazy, Suspense, type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { diagnosticsEnabled } from "../services/diagnostics";
 import { Icon } from "../components/Icon";
 import {
   BROWSER_TOOL_MODEL,
@@ -205,7 +206,6 @@ function App() {
   const [errorsByConversation, setErrorsByConversation] = useState<Record<string, string>>({});
   const [copyFeedbackByKey, setCopyFeedbackByKey] = useState<Record<string, CopyFeedback>>({});
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
-  const [clockNow, setClockNow] = useState(0);
   const [statusError, setStatusError] = useState("");
   const activeRequestsRef = useRef(new Map<string, string>());
   const actionRequests = useRef(new Map<string, string>());
@@ -388,12 +388,6 @@ function App() {
     localStorage.setItem("jarvis.ollama.keepAlive", keepAlive);
   }, [keepAlive]);
 
-  useEffect(() => {
-    if (!Object.keys(activeRequests).length) return;
-    const timer = window.setInterval(() => setClockNow(performance.now()), 100);
-    return () => window.clearInterval(timer);
-  }, [activeRequests]);
-
   useEffect(
     () => () => {
       for (const timer of copyFeedbackTimersRef.current.values()) window.clearTimeout(timer);
@@ -482,6 +476,7 @@ function App() {
   }, [resizeComposerTextarea]);
 
   useLayoutEffect(() => {
+    if (view !== "chat" || !messageListRef.current) return;
     for (const [conversationId, stream] of Object.entries(streamingByConversation)) {
       if (conversationId !== activeId) continue;
       if (!stream.content || stream.firstContentMs != null) continue;
@@ -494,7 +489,7 @@ function App() {
         return { ...items, [conversationId]: { ...current, firstContentMs } };
       });
     }
-  }, [activeId, streamingByConversation]);
+  }, [view, activeId, streamingByConversation]);
 
   const checkOllama = useCallback(async () => {
     const checkId = ++statusCheckRef.current;
@@ -814,6 +809,7 @@ function App() {
     browserSelection?: { messageId: string; index: number },
     commandSelection?: { messageId: string; index: number | null },
   ) => {
+    const startedAt = performance.now();
     event?.preventDefault();
     if (restoring) return;
     const conversation = active;
@@ -971,7 +967,8 @@ function App() {
           : requestedModel;
     const isCurrent = () => isCurrentRequest(activeRequestsRef.current, conversationId, requestId);
     const now = Date.now();
-    const startedAt = performance.now();
+    const chatDiagnostics = diagnosticsEnabled("jarvis.chat.metrics");
+    const routeMs = performance.now() - startedAt;
     if (readAnswer)
       voice.startReply(conversationId, requestId, spoken?.sessionId, spoken?.onPlaying);
     scrollPositionsRef.current.set(conversationId, { scrollTop: 0, followBottom: true });
@@ -1024,7 +1021,7 @@ function App() {
             ? "Pesquisando fontes"
             : plan?.essay
               ? "Preparando redação"
-              : undefined);
+              : "Preparando resposta");
     setStreamingByConversation((items) => ({
       ...items,
       [conversationId]: {
@@ -1282,15 +1279,23 @@ function App() {
       }
       if (!plan) return;
       const contextStartedAt = performance.now();
+      let localMs: number | null = null;
       const prepared = await prepareChatRequest(prompt, history, plan, {
         dictated: readAnswer,
-        getSnapshot: () => getSystemSnapshot(true),
+        getSnapshot: async () => {
+          const start = performance.now();
+          try {
+            return await getSystemSnapshot(true, Boolean(plan.system?.cpu && plan.system.usage));
+          } finally {
+            localMs = performance.now() - start;
+          }
+        },
         isCurrent,
       });
       if (!prepared || !isCurrent()) return;
-      const frontendContextMs = Math.round(performance.now() - contextStartedAt);
+      const frontendContextMs = Math.round(performance.now() - contextStartedAt - (localMs ?? 0));
       setPhase(
-        plan.research ? "Pesquisando fontes" : plan.essay ? "Preparando redação" : undefined,
+        plan.research ? "Pesquisando fontes" : plan.essay ? "Preparando redação" : "Preparando resposta",
       );
       const request = streamOllamaChat(
         ollamaBaseUrl,
@@ -1319,7 +1324,16 @@ function App() {
       const completion = await request.completion;
       if (!isCurrentRequest(activeRequestsRef.current, conversationId, requestId)) return;
       const completedAt = performance.now();
-      if (answer) {
+      if (!answer && completion.content) {
+        // Validated research and essays deliver their first displayable text at completion.
+        setStreamingByConversation((items) => {
+          const current = items[conversationId];
+          return current?.requestId === requestId
+            ? { ...items, [conversationId]: { ...current, content: completion.content } }
+            : items;
+        });
+      }
+      if (!firstContentVisibleRef.current.has(requestId)) {
         await new Promise<void>((resolve) => {
           // A hidden or occluded WebView can suspend animation frames.
           const frame = window.requestAnimationFrame(() => {
@@ -1344,6 +1358,19 @@ function App() {
         completion.evalCount != null && completion.evalDuration && completion.evalDuration > 0
           ? (completion.evalCount * 1_000_000_000) / completion.evalDuration
           : null;
+      if (chatDiagnostics) {
+        const ms = (ns: number | null) => ns == null ? null : ns / 1_000_000;
+        performance.mark("j.chat.completed", { detail: {
+          requestId, routeMs, localMs, searchMs: completion.timings?.searchMs ?? null,
+          contextMs: frontendContextMs + (completion.timings?.contextMs ?? 0),
+          firstContentMs, totalElapsedMs, generationMs: completion.timings?.generationMs ?? null,
+          loadMs: ms(completion.loadDuration), promptMs: ms(completion.promptEvalDuration),
+          evalMs: ms(completion.evalDuration), inputTokens: completion.promptEvalCount,
+          outputTokens: completion.evalCount, messages: prepared.messages.length,
+          contextChars: prepared.messages.reduce((n, m) => n + m.content.length, 0),
+          think: prepared.think ?? null, keepAlive,
+        } });
+      }
       setConversations((items) => {
         const sent = updateMessage(items, conversationId, userMessage.id!, { delivery: "sent" });
         return appendAssistantOnce(sent, conversationId, requestId, {
@@ -1359,8 +1386,7 @@ function App() {
           requestId,
           delivery: "sent",
           metrics: {
-            firstContentMs:
-              firstContentMs ?? (plan.essay || plan.research?.verified ? totalElapsedMs : null),
+            firstContentMs,
             totalElapsedMs,
             ollamaTotalMs,
             tokensPerSecond,
@@ -1683,7 +1709,6 @@ function App() {
               messageListRef={messageListRef}
               activeRequestId={activeRequestId}
               activeStream={activeStream}
-              clockNow={clockNow}
               voiceBusy={voiceBusy || voiceConversation.active}
               copyFeedbackByKey={copyFeedbackByKey}
               localOutputs={localOutputs}

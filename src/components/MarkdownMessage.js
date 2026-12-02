@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, memo } from "react";
 import ReactMarkdown from "react-markdown";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -37,11 +37,11 @@ const components = {
     createElement("pre", { tabIndex: 0, "aria-label": "Bloco de código" }, children),
 };
 
-export function MarkdownMessage({ content, allowLinks = true }) {
+export const MarkdownMessage = memo(function MarkdownMessage({ content, allowLinks = true }) {
   return createElement(ReactMarkdown, {
     children: content,
     skipHtml: true,
     urlTransform: allowLinks ? safeMarkdownUrl : () => undefined,
     components,
   });
-}
+});

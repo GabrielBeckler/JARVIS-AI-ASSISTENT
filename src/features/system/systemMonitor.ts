@@ -40,8 +40,8 @@ export type SystemSnapshot = {
 
 let pendingSnapshot: Promise<SystemSnapshot> | null = null;
 
-export function getSystemSnapshot(chatDetails = false): Promise<SystemSnapshot> {
-  if (chatDetails) return invoke<SystemSnapshot>("system_snapshot", { chatDetails });
+export function getSystemSnapshot(chatDetails = false, cpuUsage = true): Promise<SystemSnapshot> {
+  if (chatDetails) return invoke<SystemSnapshot>("system_snapshot", { chatDetails, cpuUsage });
   if (!pendingSnapshot) {
     const request = invoke<SystemSnapshot>("system_snapshot");
     const shared = request.finally(() => {

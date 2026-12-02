@@ -136,23 +136,39 @@ function takeBoundary(source, minimum) {
       )
     )
       continue;
-    return offset;
+    return { offset };
   }
-  return 0;
+
+  // Only a matching marker can end an open, top-level fence. Nested fences
+  // can end when their enclosing list or quotation ends.
+  const last = tree.children.at(-1);
+  const range = ranges.at(-1);
+  if (source.length >= 240 && last?.type === "code" &&
+      range?.start === last.position?.start.offset && range?.end > source.length) {
+    const opener = /^ {0,3}(`{3,}|~{3,})[^\n]*\n/u.exec(source.slice(range.start));
+    if (opener) return { offset: 0, waitingFor: opener[1][0] };
+  }
+  return { offset: 0 };
 }
 
 export class SpeechChunks {
   #pending = "";
   #first = true;
+  #waitingFor = "";
 
   /** @param {string} fragment @returns {string[]} */
   push(fragment) {
     this.#pending += fragment;
+    if (this.#waitingFor && !fragment.includes(this.#waitingFor)) return [];
+    this.#waitingFor = "";
     const chunks = [];
     while (this.#pending.length >= (this.#first ? 24 : 75)) {
       if (this.#pending.length < 240 && !/[.!?…\n]/u.test(this.#pending)) break;
-      const offset = takeBoundary(this.#pending, this.#first ? 24 : 75);
-      if (!offset) break;
+      const { offset, waitingFor } = takeBoundary(this.#pending, this.#first ? 24 : 75);
+      if (!offset) {
+        this.#waitingFor = waitingFor ?? "";
+        break;
+      }
       const spoken = prepareSpeech(this.#pending.slice(0, offset));
       this.#pending = this.#pending.slice(offset);
       if (spoken) {
@@ -167,6 +183,7 @@ export class SpeechChunks {
   finish() {
     const spoken = prepareSpeech(this.#pending);
     this.#pending = "";
+    this.#waitingFor = "";
     return spoken ? [spoken] : [];
   }
 }

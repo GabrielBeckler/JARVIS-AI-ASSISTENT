@@ -118,14 +118,23 @@ struct NetworkReading {
 }
 
 #[tauri::command]
-pub async fn system_snapshot(chat_details: Option<bool>) -> Result<SystemSnapshot, String> {
-    tauri::async_runtime::spawn_blocking(move || collect_snapshot(chat_details.unwrap_or(false)))
-        .await
-        .map_err(|error| format!("Falha na coleta do sistema: {error}"))
+pub async fn system_snapshot(
+    chat_details: Option<bool>,
+    cpu_usage: Option<bool>,
+) -> Result<SystemSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        collect_snapshot(chat_details.unwrap_or(false), cpu_usage.unwrap_or(true))
+    })
+    .await
+    .map_err(|error| format!("Falha na coleta do sistema: {error}"))
 }
 
-fn collect_snapshot(chat_details: bool) -> SystemSnapshot {
-    let (cpu_usage, cpu_usage_reason) = read_cpu_usage();
+fn collect_snapshot(chat_details: bool, cpu_usage: bool) -> SystemSnapshot {
+    let (cpu_usage, cpu_usage_reason) = if cpu_usage {
+        read_cpu_usage()
+    } else {
+        (None, "Uso de CPU não solicitado".into())
+    };
     let cpu_name = read_cpu_name();
     let (memory_used, memory_total) = read_memory();
     let memory_percent = match (memory_used.value, memory_total.value) {
@@ -936,8 +945,8 @@ mod tests {
 
     #[test]
     fn reports_independent_real_local_metrics_across_repeated_collections() {
-        let first = collect_snapshot(false);
-        let second = collect_snapshot(false);
+        let first = collect_snapshot(false, true);
+        let second = collect_snapshot(false, true);
         println!(
             "métricas locais @{} ms: CPU={} ({:?}) | RAM={} / {} ({:?}) | GPU={:?}, uso={} VRAM={} / {} | temperaturas CPU={} GPU={} | RAM speed={}",
             first.timestamp_ms,

@@ -1,3 +1,4 @@
+import { diagnosticsEnabled } from "../../services/diagnostics";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useRef, useState } from "react";
 import { prepareSpeech, restoreVoiceVolume, SpeechChunks, VOICE_VOLUME_KEY } from "./voiceText.js";
@@ -110,16 +111,25 @@ export function useLocalVoice(
   ): Promise<{ value: T } | null> {
     const operation: Operation = { cancelled: false };
     current.current = operation;
+    const measure = diagnosticsEnabled("aurion.voice.metrics");
+    const requestId = reading.current?.requestId ?? null;
+    const mark = (stage: NativeStage | "finished") => {
+      if (measure) performance.mark(`j.voice.job.${stage}`, {
+        detail: { jobId: operation.id, requestId },
+      });
+    };
     try {
       operation.id = await invoke<number>("voice_reserve");
       if (operation.cancelled) return null;
       const onStage = new Channel<NativeStage>((stage) => {
         if (!operation.cancelled && mounted.current) {
+          mark(stage);
           if (stage === "playing") onPlaying?.();
           setState({ stage });
         }
       });
       const value = await invokeCommand(operation.id, onStage);
+      if (!operation.cancelled) mark("finished");
       return operation.cancelled ? null : { value };
     } catch (error) {
       if (!operation.cancelled) throw error;

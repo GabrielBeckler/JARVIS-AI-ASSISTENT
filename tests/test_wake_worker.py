@@ -145,6 +145,23 @@ class CaptureTests(unittest.TestCase):
         self.finish()
         self.assertEqual(len(self.clips), 2)
 
+    def test_endpoint_time_and_transcription_time_have_separate_origins(self):
+        diagnostics = []
+        self.capture.report = lambda stage, detail=None, text=None, **timings: diagnostics.append(timings)
+        self.capture.configure("listen", "keyword")
+        self.text = "Memória RAM"
+        self.capture.frame(tone(1200))
+        self.capture.frame(tone(800))
+        for _ in range(wake.END_SILENCE):
+            self.now += wake.FRAME_MS / 1000
+            self.capture.frame(SILENCE)
+        self.now += 0.125
+        self.capture.tick()
+        self.assertEqual(diagnostics[-1], {
+            "clip_ms": len(self.clips[0]) * 1000 // (2 * wake.RATE),
+            "endpoint_ms": 800, "transcription_ms": 125, "speech_to_text_ms": 925,
+        })
+
     def test_speech_barge_rejects_steady_sound_and_keeps_onset(self):
         self.capture.configure("reply", "speech")
         for _ in range(36):

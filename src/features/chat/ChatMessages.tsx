@@ -1,7 +1,7 @@
 import { CommandChoices } from "../commands/CommandChoices";
 import { COMMAND_TOOL_MODEL } from "../commands/commandIntent.js";
 import type { CommandChoice } from "../commands/commandsService";
-import type { Ref } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { Icon } from "../../components/Icon";
 import { BrowserChoices } from "../browser/BrowserChoices";
 import { BROWSER_TOOL_MODEL } from "../browser/browserIntent.js";
@@ -30,7 +30,6 @@ type Props = {
   messageListRef: Ref<HTMLDivElement>;
   activeRequestId?: string;
   activeStream?: StreamState;
-  clockNow: number;
   voiceBusy: boolean;
   copyFeedbackByKey: Record<string, CopyFeedback>;
   localOutputs: Record<string, LocalOutput>;
@@ -53,11 +52,29 @@ function durationLabel(milliseconds: number | null | undefined): string {
     : `${(milliseconds / 1000).toFixed(1)} s`;
 }
 
+function StreamMetrics({ stream }: { stream: StreamState }) {
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(performance.now()), 100);
+    return () => window.clearInterval(timer);
+  }, []);
+  const elapsed = Math.max(0, now - stream.startedAt);
+  return (
+    <div className="response-metrics">
+      Primeiro texto:{" "}
+      {stream.firstContentMs == null
+        ? durationLabel(elapsed) + " · aguardando"
+        : durationLabel(stream.firstContentMs)}{" "}
+      · Total: {durationLabel(elapsed)} · Velocidade: N/D
+    </div>
+  );
+}
+
+const timeFormat = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
 function messageTime(createdAt?: number): string {
   if (!createdAt || !Number.isFinite(createdAt)) return "Horário desconhecido";
-  return new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(
-    new Date(createdAt),
-  );
+  return timeFormat.format(createdAt);
 }
 
 export function ChatMessages({
@@ -65,7 +82,6 @@ export function ChatMessages({
   messageListRef,
   activeRequestId,
   activeStream,
-  clockNow,
   voiceBusy,
   copyFeedbackByKey,
   localOutputs,
@@ -82,7 +98,6 @@ export function ChatMessages({
   onRetry,
 }: Props) {
   const streamFeedback = activeStream && copyFeedbackByKey[activeStream.requestId];
-  const streamElapsed = activeStream ? Math.max(0, clockNow - activeStream.startedAt) : 0;
   return (
     <div
       className="message-list"
@@ -284,13 +299,7 @@ export function ChatMessages({
                 )}
               </div>
             )}
-            <div className="response-metrics">
-              Primeiro texto:{" "}
-              {activeStream.firstContentMs == null
-                ? durationLabel(streamElapsed) + " · aguardando"
-                : durationLabel(activeStream.firstContentMs)}{" "}
-              · Total: {durationLabel(streamElapsed)} · Velocidade: N/D
-            </div>
+            <StreamMetrics key={activeStream.requestId} stream={activeStream} />
           </div>
         </article>
       )}

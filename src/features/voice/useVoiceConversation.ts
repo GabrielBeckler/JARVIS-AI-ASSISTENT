@@ -153,7 +153,8 @@ export function useVoiceConversation(options: Options) {
     const requestId = crypto.randomUUID();
     let hasText = false;
     let hasAudio = false;
-    voiceMetric("transcript", { requestId, speechToTextMs: transcript.speechToTextMs });
+    const { clipMs, endpointMs, transcriptionMs, speechToTextMs } = transcript;
+    voiceMetric("transcript", { requestId, clipMs, endpointMs, transcriptionMs, speechToTextMs });
     const accepted = latest.current.onRequest({
       conversationId: current.conversationId,
       sessionId: current.id,

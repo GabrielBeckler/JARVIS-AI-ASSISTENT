@@ -2,7 +2,6 @@ import {
   createLocalChatInstructions,
   limitChatContext,
   resolveChatThinking,
-  toChatContext,
 } from "./ollama.js";
 import {
   isClockQuestion,
@@ -64,7 +63,7 @@ export async function prepareChatRequest(
   });
   return {
     messages: limitChatContext(
-      [instructions, ...toChatContext(history), { role: "user", content }],
+      [instructions, ...history, { role: "user", content }],
       plan.essay ? 5_500 : plan.research ? 6_500 : undefined,
     ),
     think:

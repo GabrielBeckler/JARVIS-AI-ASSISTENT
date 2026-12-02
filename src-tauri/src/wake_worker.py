@@ -271,6 +271,8 @@ class Capture:
         if self.mode != "wake" and self.quiet > 3:
             clip = clip[:-(self.quiet - 3) * FRAME_BYTES]
         self.report("transcribing", detail)
+        self.clip_ms = len(clip) * 1000 // (2 * RATE)
+        self.transcription_start = self.clock()
         self.job = self.transcribe(clip)
 
     def wait_for_request(self):
@@ -323,7 +325,13 @@ class Capture:
                 return
             follow = self.follow_until is not None
             bare_speech = self.call_end is None
-            turn_ms = round((self.clock() - self.last_voice) * 1000) if self.last_voice is not None else None
+            now = self.clock()
+            times = {
+                "clip_ms": self.clip_ms,
+                "transcription_ms": round((now - self.transcription_start) * 1000),
+                "speech_to_text_ms": round((now - self.last_voice) * 1000) if self.last_voice is not None else None,
+                "endpoint_ms": round((self.transcription_start - self.last_voice) * 1000) if self.last_voice is not None else None,
+            }
             self.reset()
             question = text if follow or bare_speech else remove_call(text)
             # Whisper may label non-speech without producing usable words.
@@ -333,10 +341,10 @@ class Capture:
                 question = ""
             if question:
                 if self.mode == "wake":
-                    self.report("waiting", text=question)
+                    self.report("waiting", text=question, **times)
                 else:
                     self.mode = "blocked"
-                    self.report("processing", text=question, speech_to_text_ms=turn_ms)
+                    self.report("processing", text=question, **times)
             elif not follow and not bare_speech:
                 self.wait_for_request()
             else:

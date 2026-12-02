@@ -38,10 +38,10 @@ export function queueChatStoreWrite(save: () => Promise<void>): Promise<void> {
 }
 
 export function persistChatStore(conversations: StoredConversation[]): Promise<void> {
-  const snapshot = JSON.parse(JSON.stringify(conversations)) as StoredConversation[];
+  // React updates this snapshot immutably while earlier saves are queued.
   return queueChatStoreWrite(async () => {
     const url = await ensureDatabase();
-    await invoke<void>("save_chat_store", { databaseUrl: url, conversations: snapshot });
+    await invoke<void>("save_chat_store", { databaseUrl: url, conversations });
   });
 }
 

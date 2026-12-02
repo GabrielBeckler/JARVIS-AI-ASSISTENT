@@ -44,61 +44,69 @@ export function isModelInstalled(models, requestedModel) {
   );
 }
 
-/** @param {readonly StoredMessage[]} messages @returns {OllamaMessage[]} */
-export function toChatContext(messages) {
-  const isTool = (message) =>
-    [LOCAL_TOOL_MODEL, BROWSER_TOOL_MODEL, COMMAND_TOOL_MODEL].includes(message.model);
-  const localRequests = new Set(
-    messages
-      .filter(isTool)
-      .map((message) => message.requestId)
-      .filter(Boolean),
-  );
-  return messages
-    .filter(
-      (message) =>
-        message.delivery !== "failed" &&
-        message.delivery !== "pending" &&
-        !isTool(message) &&
-        !localRequests.has(message.requestId),
-    )
-    .map(({ role, content }) => {
-      if (role !== "assistant") return { role, content };
-      const answer = withoutWebSources(content);
-      return {
-        role,
-        content: webSourcesMarkdown(content) ? answer.replace(/\s*\[\d+\]/g, "") : answer,
-      };
-    });
+const toolModels = new Set([LOCAL_TOOL_MODEL, BROWSER_TOOL_MODEL, COMMAND_TOOL_MODEL]);
+
+/** Strip source appendices before counting characters or sending an answer. */
+function contextMessage({ role, content }) {
+  if (role !== "assistant") return { role, content };
+  const answer = withoutWebSources(content);
+  return {
+    role,
+    content: webSourcesMarkdown(content) ? answer.replace(/\s*\[\d+\]/g, "") : answer,
+  };
+}
+
+function eligibleMessages(messages) {
+  const localRequests = new Set();
+  for (const message of messages) {
+    if (message.requestId && toolModels.has(message.model)) localRequests.add(message.requestId);
+  }
+  return messages.filter((message) =>
+    message.delivery !== "failed" && message.delivery !== "pending" &&
+    !toolModels.has(message.model) && !localRequests.has(message.requestId));
+}
+
+// Once over budget, the exact size of an old turn is irrelevant.
+function subtractCharacters(remaining, content) {
+  for (const character of content) {
+    if (--remaining < 0) break;
+  }
+  return remaining;
 }
 
 /**
- * Keep system instructions and the newest contiguous whole turns. The character
- * budget is a conservative payload bound, not a tokenizer or a model token limit.
- * @param {readonly OllamaMessage[]} messages
+ * Preserve system instructions and the newest contiguous whole turns. Scan
+ * metadata for paired tool requests, but only parse the text near the cutoff.
+ * @param {readonly StoredMessage[]} messages
  * @param {number} [maxChars]
  * @returns {OllamaMessage[]}
  */
 export function limitChatContext(messages, maxChars = 10000) {
-  const system = messages.filter((message) => message.role === "system");
-  const turns = [];
-  for (const message of messages) {
-    if (message.role === "system") continue;
-    if (message.role === "user" || turns.length === 0) turns.push([]);
-    turns[turns.length - 1].push(message);
-  }
+  const eligible = eligibleMessages(messages);
+  const system = eligible.filter((m) => m.role === "system").map(contextMessage);
+  let remaining = maxChars;
+  for (const message of system) remaining = subtractCharacters(remaining, message.content);
 
-  const countChars = (turn) =>
-    turn.reduce((total, message) => total + [...message.content].length, 0);
-  let used = system.reduce((total, message) => total + [...message.content].length, 0);
-  const kept = [];
-  for (let index = turns.length - 1; index >= 0; index -= 1) {
-    const size = countChars(turns[index]);
-    if (kept.length && used + size > maxChars) break;
-    kept.unshift(turns[index]);
-    used += size;
+  const recent = [];
+  let completeLength = 0;
+  for (let index = eligible.length - 1; index >= 0; index--) {
+    const message = eligible[index];
+    if (message.role === "system") continue;
+    const item = contextMessage(message);
+    remaining = subtractCharacters(remaining, item.content);
+    if (remaining < 0 && completeLength > 0) {
+      recent.length = completeLength;
+      break;
+    }
+    recent.push(item);
+    if (item.role === "user") completeLength = recent.length;
   }
-  return [...system, ...kept.flat()];
+  return system.concat(recent.reverse());
+}
+
+/** @param {readonly StoredMessage[]} messages @returns {OllamaMessage[]} */
+export function toChatContext(messages) {
+  return eligibleMessages(messages).map(contextMessage);
 }
 
 /** @param {string} prompt @param {boolean} [hasHistory] */
