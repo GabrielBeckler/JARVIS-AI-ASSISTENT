@@ -9,7 +9,10 @@ export const CHAT_MIN_WIDTH: number;
 export const DIVIDER_WIDTH: number;
 export const defaultLayoutWidths: Readonly<LayoutWidths>;
 export function restoreLayoutWidths(saved: string | null): LayoutWidths;
-export function clampLayoutWidths(widths: LayoutWidths, containerWidth: number): LayoutWidths;
+export function clampLayoutWidths(
+  widths: LayoutWidths,
+  containerWidth: number,
+): LayoutWidths;
 export function resizeLayoutArea(
   widths: LayoutWidths,
   area: ResizableArea,

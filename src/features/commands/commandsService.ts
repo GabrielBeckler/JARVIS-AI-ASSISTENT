@@ -17,7 +17,11 @@ export type CustomCommand = {
   action: CommandAction;
 };
 
-export type InstalledApplication = { id: string; name: string; available: boolean };
+export type InstalledApplication = {
+  id: string;
+  name: string;
+  available: boolean;
+};
 export type CommandChoice = { messageId: string; commands: CustomCommand[] };
 
 export function commandError(error: unknown) {
@@ -47,16 +51,24 @@ export function listInstalledApplications() {
   return invoke<InstalledApplication[]>("custom_commands_apps");
 }
 
-export function describeCommand(action: CommandAction, applications: InstalledApplication[] = []) {
+export function describeCommand(
+  action: CommandAction,
+  applications: InstalledApplication[] = [],
+) {
   if (action.kind === "site")
     return `${action.url} · ${action.mode === "window" ? "Nova janela" : "Nova aba"} do Firefox`;
   if (action.kind === "program")
-    return [action.program, ...action.args].map((part) => JSON.stringify(part)).join(" ");
+    return [action.program, ...action.args]
+      .map((part) => JSON.stringify(part))
+      .join(" ");
   const name =
     applications.find((app) => app.id === action.application)?.name ??
-    ({ spotify: "Spotify", vs_code: "Visual Studio Code" } as Record<string, string>)[
-      action.application
-    ] ??
+    (
+      { spotify: "Spotify", vs_code: "Visual Studio Code" } as Record<
+        string,
+        string
+      >
+    )[action.application] ??
     action.application;
   return `Abrir ${name}`;
 }
@@ -79,7 +91,11 @@ export async function runCustomRoute(
       commands: route.commands,
     };
   }
-  const message = await runSavedCommand(route.command, requestId, route.confirmed);
+  const message = await runSavedCommand(
+    route.command,
+    requestId,
+    route.confirmed,
+  );
   return isCurrent() ? { message } : null;
 }
 
@@ -109,7 +125,12 @@ export function useCustomCommands() {
     loadError,
     reload,
     async save(command: CustomCommand, reviewed: boolean) {
-      setList(await invoke<CustomCommand[]>("custom_command_save", { command, reviewed }));
+      setList(
+        await invoke<CustomCommand[]>("custom_command_save", {
+          command,
+          reviewed,
+        }),
+      );
     },
     async remove(command: CustomCommand) {
       setList(

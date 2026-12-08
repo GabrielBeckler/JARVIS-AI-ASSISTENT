@@ -246,7 +246,7 @@ function App() {
       : undefined;
   const pendingCustomChoice =
     commandChoice?.conversationId === active.id &&
-    commandChoice.messageId === active.messages[active.messages.length - 1]?.id
+      commandChoice.messageId === active.messages[active.messages.length - 1]?.id
       ? commandChoice
       : null;
   const draftCommand =
@@ -304,7 +304,7 @@ function App() {
     const previous = previousCenter.current;
     previousCenter.current = { view, showVoiceView, id: active.id };
     if (previous.view === "chat" && view === "chat" && previous.id === active.id &&
-        previous.showVoiceView !== showVoiceView) {
+      previous.showVoiceView !== showVoiceView) {
       (showVoiceView ? voiceTitle.current : textarea.current)?.focus({ preventScroll: true });
     }
   }, [view, showVoiceView, active.id]);
@@ -603,10 +603,10 @@ function App() {
       manualOrder:
         sorting === "manual"
           ? [
-              ...orderConversations(conversations, "updated", current.manualOrder).map(
-                (conversation) => conversation.id,
-              ),
-            ]
+            ...orderConversations(conversations, "updated", current.manualOrder).map(
+              (conversation) => conversation.id,
+            ),
+          ]
           : current.manualOrder,
     }));
   };
@@ -856,11 +856,11 @@ function App() {
     if (activeRequestsRef.current.has(conversation.id)) return;
     const retrying = retryMessageId
       ? conversation.messages.find(
-          (message) =>
-            message.id === retryMessageId &&
-            message.role === "user" &&
-            message.delivery === "failed",
-        )
+        (message) =>
+          message.id === retryMessageId &&
+          message.role === "user" &&
+          message.delivery === "failed",
+      )
       : undefined;
     if (retryMessageId && !retrying) return;
     if (browserSelection && browserSelection.messageId !== pendingBrowserChoice?.messageId) return;
@@ -873,7 +873,7 @@ function App() {
     const choice = choiceId ? localChoices[choiceId] : undefined;
     const projectChoiceIndex =
       !retrying && !localSelection && choice?.projectOptions &&
-      choiceId === conversation.messages[conversation.messages.length - 1]?.id
+        choiceId === conversation.messages[conversation.messages.length - 1]?.id
         ? browserChoiceFor(content, choice.entries.length, false)
         : null;
     const typedProjectPath =
@@ -943,9 +943,9 @@ function App() {
           browserRequestFor(content) ??
           (retrying?.model === BROWSER_TOOL_MODEL
             ? {
-                kind: "clarify" as const,
-                message: "Informe novamente o que você quer abrir ou pesquisar.",
-              }
+              kind: "clarify" as const,
+              message: "Informe novamente o que você quer abrir ou pesquisar.",
+            }
             : null));
     const storedContent = commandSelection
       ? confirmedCommand
@@ -970,10 +970,10 @@ function App() {
         ? { intent: choice.intent, selectedPath: choicePath, reference: undefined }
         : projectRoute
           ? {
-              intent: { action: projectRoute.action === "open_code" ? "open_project" : "read_file" },
-              selectedPath: undefined,
-              reference: undefined,
-            }
+            intent: { action: projectRoute.action === "open_code" ? "open_project" : "read_file" },
+            selectedPath: undefined,
+            reference: undefined,
+          }
           : parsed;
     const localIntent = localRequest?.intent;
     const readAnswer =
@@ -981,9 +981,9 @@ function App() {
       (retrying
         ? Boolean(retrying.id && dictatedQuestions.current.has(retrying.id))
         : !localSelection &&
-          !browserSelection &&
-          !commandSelection &&
-          dictatedDrafts.current.delete(conversation.id));
+        !browserSelection &&
+        !commandSelection &&
+        dictatedDrafts.current.delete(conversation.id));
     if (activeId !== conversation.id) setActiveId(conversation.id);
     setView("chat");
 
@@ -1218,7 +1218,7 @@ function App() {
           const lastOpened = openedResult.current.get(conversationId);
           const recent =
             lastOpened &&
-            lastOpened.afterMessageId ===
+              lastOpened.afterMessageId ===
               conversation.messages[conversation.messages.length - 1]?.id
               ? lastOpened.entry
               : lastToolItem;
@@ -1275,7 +1275,7 @@ function App() {
         if (result) {
           const list =
             result.status === "success" &&
-            (result.action === "list_directory" || result.action === "search")
+              (result.action === "list_directory" || result.action === "search")
               ? { entries: result.results, truncated: result.truncated, intent, selectedPath }
               : undefined;
           const recent =
@@ -1400,16 +1400,18 @@ function App() {
           : null;
       if (chatDiagnostics) {
         const ms = (ns: number | null) => ns == null ? null : ns / 1_000_000;
-        performance.mark("j.chat.completed", { detail: {
-          requestId, routeMs, localMs, searchMs: completion.timings?.searchMs ?? null,
-          contextMs: frontendContextMs + (completion.timings?.contextMs ?? 0),
-          firstContentMs, totalElapsedMs, generationMs: completion.timings?.generationMs ?? null,
-          loadMs: ms(completion.loadDuration), promptMs: ms(completion.promptEvalDuration),
-          evalMs: ms(completion.evalDuration), inputTokens: completion.promptEvalCount,
-          outputTokens: completion.evalCount, messages: prepared.messages.length,
-          contextChars: prepared.messages.reduce((n, m) => n + m.content.length, 0),
-          think: prepared.think ?? null, keepAlive,
-        } });
+        performance.mark("j.chat.completed", {
+          detail: {
+            requestId, routeMs, localMs, searchMs: completion.timings?.searchMs ?? null,
+            contextMs: frontendContextMs + (completion.timings?.contextMs ?? 0),
+            firstContentMs, totalElapsedMs, generationMs: completion.timings?.generationMs ?? null,
+            loadMs: ms(completion.loadDuration), promptMs: ms(completion.promptEvalDuration),
+            evalMs: ms(completion.evalDuration), inputTokens: completion.promptEvalCount,
+            outputTokens: completion.evalCount, messages: prepared.messages.length,
+            contextChars: prepared.messages.reduce((n, m) => n + m.content.length, 0),
+            think: prepared.think ?? null, keepAlive,
+          }
+        });
       }
       setConversations((items) => {
         const sent = updateMessage(items, conversationId, userMessage.id!, { delivery: "sent" });

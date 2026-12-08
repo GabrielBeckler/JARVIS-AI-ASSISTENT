@@ -120,16 +120,16 @@ export function ConversationSidebar({
           ? [["ARQUIVADAS", filtered]]
           : sidebarPreferences.organization === "project"
             ? [
-                ["FIXADAS", pinnedConversations],
-                ...groupedProjects,
-                ["SEM PROJETO", recent.filter((item) => !projectLinks[item.id])],
-                ["ARQUIVADAS", archivedConversations],
-              ]
+              ["FIXADAS", pinnedConversations],
+              ...groupedProjects,
+              ["SEM PROJETO", recent.filter((item) => !projectLinks[item.id])],
+              ["ARQUIVADAS", archivedConversations],
+            ]
             : [
-                ["FIXADAS", pinnedConversations],
-                ["RECENTES", recent],
-                ["ARQUIVADAS", archivedConversations],
-              ];
+              ["FIXADAS", pinnedConversations],
+              ["RECENTES", recent],
+              ["ARQUIVADAS", archivedConversations],
+            ];
 
   useEffect(() => {
     if (!sidebarSettingsOpen) return;

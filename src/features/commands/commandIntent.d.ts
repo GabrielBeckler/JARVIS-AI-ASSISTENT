@@ -15,4 +15,8 @@ export function matchCustomCommand(
 export function commandDecision(
   text: string,
   count: number,
-): { kind: "cancel" } | { kind: "choose" } | { kind: "select"; index: number } | null;
+):
+  | { kind: "cancel" }
+  | { kind: "choose" }
+  | { kind: "select"; index: number }
+  | null;

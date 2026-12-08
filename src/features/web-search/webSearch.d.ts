@@ -1,6 +1,11 @@
 import type { EssayRequest } from "../chat/essayRequest.js";
 
-type HistoryMessage = { role: string; content: string; delivery?: string; model?: string };
+type HistoryMessage = {
+  role: string;
+  content: string;
+  delivery?: string;
+  model?: string;
+};
 export type WebSource = { title: string; url: string; index?: number };
 export type ResearchPlan = {
   topic: string;
@@ -23,6 +28,10 @@ export function planWebResearch(
   history: readonly HistoryMessage[],
   essay: EssayRequest | null,
 ): ResearchPlan | undefined;
-export function appendWebSources(answer: string, sources?: WebSource[], notice?: string): string;
+export function appendWebSources(
+  answer: string,
+  sources?: WebSource[],
+  notice?: string,
+): string;
 export function withoutWebSources(answer: string): string;
 export function webSourcesMarkdown(answer: string): string;

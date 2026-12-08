@@ -152,9 +152,9 @@ function openingRequest(text) {
     const fileName = findFileName(target);
     return fileName
       ? {
-          intent: { action: "open_item", targetKind: "file" },
-          reference: { mode: "name", name: fileName },
-        }
+        intent: { action: "open_item", targetKind: "file" },
+        reference: { mode: "name", name: fileName },
+      }
       : null;
   }
   target = target.slice(kind[0].length).trim();
@@ -201,8 +201,8 @@ export function localRequestFor(input, pendingChoice) {
     const opening = ["abra", "abrir"].includes(verb);
     const operand = opening
       ? explicit[2].match(
-          /^(.+?)\s+(?:no|pelo)\s+(?:visual studio code|vs\s*code|vscode)[.!?]*$/i,
-        )?.[1]
+        /^(.+?)\s+(?:no|pelo)\s+(?:visual studio code|vs\s*code|vscode)[.!?]*$/i,
+      )?.[1]
       : explicit[2];
     const target = pathFrom(operand);
     if (target) {
@@ -261,17 +261,17 @@ export function localActionFor(input) {
   if (downloads) return downloads;
   const action =
     /\b(?:abra|abrir|abre|open)\b/i.test(lower) &&
-    /\b(?:vs\s*code|vscode|visual studio code)\b/i.test(lower)
+      /\b(?:vs\s*code|vscode|visual studio code)\b/i.test(lower)
       ? "open_project"
       : /\b(?:liste|listar|mostre|mostra)\b/i.test(lower) &&
-          /\b(?:arquivos|conteudo|itens|pasta|diretorio)\b/i.test(lower)
+        /\b(?:arquivos|conteudo|itens|pasta|diretorio)\b/i.test(lower)
         ? "list_directory"
         : /^(?:\s*)(?:leia|ler|mostre|read)\b/i.test(lower) &&
-            /\b(?:readme|arquivo|\.\w{1,10})\b/i.test(lower)
+          /\b(?:readme|arquivo|\.\w{1,10})\b/i.test(lower)
           ? "read_file"
           : /\b(?:encontre|encontrar|procure|procurar|busque|buscar|localize|localizar|onde\s+(?:esta|est[aá])|where\s+is)\b/i.test(
-                lower,
-              )
+            lower,
+          )
             ? "search"
             : null;
   if (!action) return null;
@@ -282,11 +282,11 @@ export function localActionFor(input) {
     findFileName(text) ??
     (action === "read_file"
       ? text
-          .match(
-            /\barquivo\s+(.+?)(?=\s+(?:do|da|no|na|em)\s+(?:meu |minha )?(?:projeto|pasta|diret[oó]rio)\b|$)/i,
-          )?.[1]
-          ?.replace(trailing, "")
-          .trim()
+        .match(
+          /\barquivo\s+(.+?)(?=\s+(?:do|da|no|na|em)\s+(?:meu |minha )?(?:projeto|pasta|diret[oó]rio)\b|$)/i,
+        )?.[1]
+        ?.replace(trailing, "")
+        .trim()
       : undefined);
   let projectName = findProjectName(text, searchRoot);
 

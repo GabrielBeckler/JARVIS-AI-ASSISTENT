@@ -81,7 +81,9 @@ export function useWakeWord() {
   const [updating, setUpdating] = useState(false);
 
   function accept(next: WakeSnapshot) {
-    setSnapshot((current) => (!current || next.revision >= current.revision ? next : current));
+    setSnapshot((current) =>
+      !current || next.revision >= current.revision ? next : current,
+    );
   }
 
   useEffect(() => {
@@ -95,7 +97,10 @@ export function useWakeWord() {
         if (live) accept(value);
       })
       .catch(() => {
-        if (live) setError("A escuta por Jota está disponível no aplicativo para Fedora.");
+        if (live)
+          setError(
+            "A escuta por Jota está disponível no aplicativo para Fedora.",
+          );
       });
     return () => {
       live = false;

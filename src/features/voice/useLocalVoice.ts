@@ -1,7 +1,12 @@
 import { diagnosticsEnabled } from "../../services/diagnostics";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useLayoutEffect, useRef, useState } from "react";
-import { prepareSpeech, restoreVoiceVolume, SpeechChunks, VOICE_VOLUME_KEY } from "./voiceText.js";
+import {
+  prepareSpeech,
+  restoreVoiceVolume,
+  SpeechChunks,
+  VOICE_VOLUME_KEY,
+} from "./voiceText.js";
 
 type NativeStage = "recording" | "transcribing" | "synthesizing" | "playing";
 type Stage = NativeStage | "starting" | "waiting" | "stopping";
@@ -20,7 +25,9 @@ type Reading = {
   running: boolean;
 };
 type VoiceState =
-  { stage: Stage } | { stage: "error"; error: string; conversationId: string } | { stage: "idle" };
+  | { stage: Stage }
+  | { stage: "error"; error: string; conversationId: string }
+  | { stage: "idle" };
 
 function control(id: number, cancel: boolean) {
   return invoke<void>("voice_control", { id, cancel });
@@ -37,7 +44,8 @@ function voiceError(error: unknown) {
 function cancel(operation: Operation | null) {
   if (!operation || operation.cancelled) return;
   operation.cancelled = true;
-  if (operation.id !== undefined) void control(operation.id, true).catch(() => undefined);
+  if (operation.id !== undefined)
+    void control(operation.id, true).catch(() => undefined);
 }
 
 export function useLocalVoice(
@@ -114,9 +122,10 @@ export function useLocalVoice(
     const measure = diagnosticsEnabled("aurion.voice.metrics");
     const requestId = reading.current?.requestId ?? null;
     const mark = (stage: NativeStage | "finished") => {
-      if (measure) performance.mark(`j.voice.job.${stage}`, {
-        detail: { jobId: operation.id, requestId },
-      });
+      if (measure)
+        performance.mark(`j.voice.job.${stage}`, {
+          detail: { jobId: operation.id, requestId },
+        });
     };
     try {
       operation.id = await invoke<number>("voice_reserve");
@@ -135,17 +144,20 @@ export function useLocalVoice(
       if (!operation.cancelled) throw error;
       return null;
     } finally {
-      if (operation.id !== undefined) await control(operation.id, true).catch(() => undefined);
+      if (operation.id !== undefined)
+        await control(operation.id, true).catch(() => undefined);
       current.current = null;
     }
   }
 
   function reportReadingState() {
-    if (mounted.current) setState({ stage: reading.current ? "waiting" : "idle" });
+    if (mounted.current)
+      setState({ stage: reading.current ? "waiting" : "idle" });
   }
 
   async function drain(session: Reading) {
-    if (current.current || session.running || reading.current !== session) return;
+    if (current.current || session.running || reading.current !== session)
+      return;
     session.running = true;
     try {
       while (reading.current === session && session.queue.length > 0) {
@@ -164,7 +176,8 @@ export function useLocalVoice(
           session.onPlaying,
         );
       }
-      if (reading.current === session && session.complete) reading.current = null;
+      if (reading.current === session && session.complete)
+        reading.current = null;
     } catch (error) {
       if (reading.current === session) {
         reading.current = null;
@@ -179,7 +192,8 @@ export function useLocalVoice(
     } finally {
       session.running = false;
     }
-    if (reading.current && reading.current !== session) void drain(reading.current);
+    if (reading.current && reading.current !== session)
+      void drain(reading.current);
     else reportReadingState();
   }
 
@@ -216,7 +230,10 @@ export function useLocalVoice(
   function finishReply(requestId: string, finalFragment: string) {
     const session = reading.current;
     if (session?.requestId !== requestId) return;
-    session.queue.push(...session.chunks.push(finalFragment), ...session.chunks.finish());
+    session.queue.push(
+      ...session.chunks.push(finalFragment),
+      ...session.chunks.finish(),
+    );
     session.complete = true;
     void drain(session);
   }
@@ -224,7 +241,8 @@ export function useLocalVoice(
   function stop() {
     reading.current = null;
     cancel(current.current);
-    if (mounted.current) setState({ stage: current.current ? "stopping" : "idle" });
+    if (mounted.current)
+      setState({ stage: current.current ? "stopping" : "idle" });
   }
 
   async function startCapture() {
@@ -239,7 +257,11 @@ export function useLocalVoice(
     } catch (error) {
       if (reading.current) void drain(reading.current);
       else if (mounted.current && selected.current === id)
-        setState({ stage: "error", conversationId: id, error: voiceError(error) });
+        setState({
+          stage: "error",
+          conversationId: id,
+          error: voiceError(error),
+        });
       return;
     }
     // Release the capture reservation before exposing the rascunho for sending.
@@ -256,7 +278,8 @@ export function useLocalVoice(
     try {
       await control(operation.id, false);
     } catch {
-      if (current.current === operation && !operation.cancelled) setState({ stage: "recording" });
+      if (current.current === operation && !operation.cancelled)
+        setState({ stage: "recording" });
     }
   }
 

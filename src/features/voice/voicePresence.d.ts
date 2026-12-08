@@ -1,6 +1,12 @@
 export type VoicePresenceState =
-  | "waiting" | "listening" | "transcribing" | "thinking"
-  | "working" | "speaking" | "paused" | "error";
+  | "waiting"
+  | "listening"
+  | "transcribing"
+  | "thinking"
+  | "working"
+  | "speaking"
+  | "paused"
+  | "error";
 
 export function voicePresence(state: {
   active: boolean;

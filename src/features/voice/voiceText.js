@@ -144,7 +144,7 @@ function takeBoundary(source, minimum) {
   const last = tree.children.at(-1);
   const range = ranges.at(-1);
   if (source.length >= 240 && last?.type === "code" &&
-      range?.start === last.position?.start.offset && range?.end > source.length) {
+    range?.start === last.position?.start.offset && range?.end > source.length) {
     const opener = /^ {0,3}(`{3,}|~{3,})[^\n]*\n/u.exec(source.slice(range.start));
     if (opener) return { offset: 0, waitingFor: opener[1][0] };
   }

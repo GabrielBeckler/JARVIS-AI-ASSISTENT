@@ -16,12 +16,18 @@ type SystemFields = Record<
   boolean
 >;
 export function isClockQuestion(prompt: string): boolean;
-export function isSystemQuestion(prompt: string, history?: readonly Message[]): boolean;
+export function isSystemQuestion(
+  prompt: string,
+  history?: readonly Message[],
+): boolean;
 export function systemQuestionFor(
   prompt: string,
   history?: readonly Message[],
 ): SystemFields | null;
-export function readSystemClock(clock?: () => Date, timeZone?: string): Record<string, string>;
+export function readSystemClock(
+  clock?: () => Date,
+  timeZone?: string,
+): Record<string, string>;
 export function systemEvidence(
   fields: SystemFields,
   snapshot: SystemSnapshot | null,

@@ -26,9 +26,14 @@ export async function ensureDatabase(): Promise<string> {
   return databaseUrl;
 }
 
-export async function initializeChatStore(legacyJson: string | null): Promise<ChatStoreInit> {
+export async function initializeChatStore(
+  legacyJson: string | null,
+): Promise<ChatStoreInit> {
   const url = await ensureDatabase();
-  return invoke<ChatStoreInit>("initialize_chat_store", { databaseUrl: url, legacyJson });
+  return invoke<ChatStoreInit>("initialize_chat_store", {
+    databaseUrl: url,
+    legacyJson,
+  });
 }
 
 export function queueChatStoreWrite(save: () => Promise<void>): Promise<void> {
@@ -37,7 +42,9 @@ export function queueChatStoreWrite(save: () => Promise<void>): Promise<void> {
   return pending;
 }
 
-export function persistChatStore(conversations: StoredConversation[]): Promise<void> {
+export function persistChatStore(
+  conversations: StoredConversation[],
+): Promise<void> {
   // React updates this snapshot immutably while earlier saves are queued.
   return queueChatStoreWrite(async () => {
     const url = await ensureDatabase();
@@ -45,6 +52,9 @@ export function persistChatStore(conversations: StoredConversation[]): Promise<v
   });
 }
 
-export async function exportMarkdownFile(suggestedName: string, content: string): Promise<boolean> {
+export async function exportMarkdownFile(
+  suggestedName: string,
+  content: string,
+): Promise<boolean> {
   return invoke<boolean>("export_markdown_dialog", { suggestedName, content });
 }

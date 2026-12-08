@@ -36,8 +36,12 @@ function savePreference(key: string, value: string) {
   }
 }
 
-function voiceMetric(stage: string, detail: Record<string, number | string | null>) {
-  if (preference("metrics") === "1") performance.mark(`j.voice.${stage}`, { detail });
+function voiceMetric(
+  stage: string,
+  detail: Record<string, number | string | null>,
+) {
+  if (preference("metrics") === "1")
+    performance.mark(`j.voice.${stage}`, { detail });
 }
 
 type Options = {
@@ -81,7 +85,11 @@ export function useVoiceConversation(options: Options) {
   const voiceStage = voice.state.stage;
   const voiceBusy = voiceStage !== "idle" && voiceStage !== "error";
   const phase =
-    active?.paused || (!turn && (sending || voiceBusy)) ? "pause" : turn ? "reply" : "listen";
+    active?.paused || (!turn && (sending || voiceBusy))
+      ? "pause"
+      : turn
+        ? "reply"
+        : "listen";
   const activeSessionId = active?.id;
   const turnId = turn?.requestId ?? null;
   const routeSessionId = snapshot?.voiceSession?.id;
@@ -101,7 +109,11 @@ export function useVoiceConversation(options: Options) {
     if (sessionRef.current) return;
     firstWakeRequest.current = initial ?? null;
     setCommandError("");
-    saveSession({ id: crypto.randomUUID(), conversationId: target, paused: false });
+    saveSession({
+      id: crypto.randomUUID(),
+      conversationId: target,
+      paused: false,
+    });
   }
 
   function stopAnswer(preserveCapture = false) {
@@ -128,7 +140,11 @@ export function useVoiceConversation(options: Options) {
 
   useLayoutEffect(() => {
     const current = sessionRef.current;
-    if (current && (current.conversationId !== conversationId || current.id === closedSessionId))
+    if (
+      current &&
+      (current.conversationId !== conversationId ||
+        current.id === closedSessionId)
+    )
       end();
   }, [closedSessionId, conversationId]);
 
@@ -137,13 +153,25 @@ export function useVoiceConversation(options: Options) {
     if (!activeSessionId && !routeSessionId && !issuedRoute.current) return;
     issuedRoute.current = Boolean(activeSessionId);
     const route: VoiceSessionRoute | null = activeSessionId
-      ? { id: activeSessionId, phase, policy, turn: turnId, attempt: routeAttempt }
+      ? {
+          id: activeSessionId,
+          phase,
+          policy,
+          turn: turnId,
+          attempt: routeAttempt,
+        }
       : null;
     let live = true;
-    void latest.current.wake.routeVoiceSession(route).catch((error: unknown) => {
-      if (live)
-        setCommandError(typeof error === "string" ? error : "Falha ao controlar o microfone.");
-    });
+    void latest.current.wake
+      .routeVoiceSession(route)
+      .catch((error: unknown) => {
+        if (live)
+          setCommandError(
+            typeof error === "string"
+              ? error
+              : "Falha ao controlar o microfone.",
+          );
+      });
     return () => {
       live = false;
     };
@@ -154,7 +182,13 @@ export function useVoiceConversation(options: Options) {
     let hasText = false;
     let hasAudio = false;
     const { clipMs, endpointMs, transcriptionMs, speechToTextMs } = transcript;
-    voiceMetric("transcript", { requestId, clipMs, endpointMs, transcriptionMs, speechToTextMs });
+    voiceMetric("transcript", {
+      requestId,
+      clipMs,
+      endpointMs,
+      transcriptionMs,
+      speechToTextMs,
+    });
     const accepted = latest.current.onRequest({
       conversationId: current.conversationId,
       sessionId: current.id,
@@ -178,7 +212,12 @@ export function useVoiceConversation(options: Options) {
   useLayoutEffect(() => {
     const current = sessionRef.current;
     const id = snapshot?.interruptId;
-    if (!id || id <= handledInterrupt.current || snapshot?.voiceSession?.id !== current?.id) return;
+    if (
+      !id ||
+      id <= handledInterrupt.current ||
+      snapshot?.voiceSession?.id !== current?.id
+    )
+      return;
     handledInterrupt.current = id;
     if (!current?.paused && turnRef.current) stopAnswer(true);
   }, [snapshot]);
@@ -186,7 +225,11 @@ export function useVoiceConversation(options: Options) {
   useEffect(() => {
     if (!snapshot || restoring) return;
     const isWake = !snapshot.voiceSession;
-    const capturing = ["capturing", "awaiting_request", "transcribing"].includes(snapshot.stage);
+    const capturing = [
+      "capturing",
+      "awaiting_request",
+      "transcribing",
+    ].includes(snapshot.stage);
     if (isWake && capturing) wakeConversation.current ??= conversationId;
     for (const transcript of snapshot.transcripts) {
       if (transcript.id <= acknowledged.current) continue;
@@ -194,10 +237,16 @@ export function useVoiceConversation(options: Options) {
       void acknowledgeWakeTranscript(transcript.id).catch(() => undefined);
       const current = sessionRef.current;
       if (transcript.sessionId) {
-        if (current?.id === transcript.sessionId && !current.paused) submit(current, transcript);
+        if (current?.id === transcript.sessionId && !current.paused)
+          submit(current, transcript);
       } else if (!current) {
         const target = wakeConversation.current ?? conversationId;
-        if (mode === "conversation" && target === conversationId && !sending && !voiceBusy)
+        if (
+          mode === "conversation" &&
+          target === conversationId &&
+          !sending &&
+          !voiceBusy
+        )
           start(target, transcript);
         else latest.current.onDraft(target, transcript.text);
       }
@@ -206,13 +255,20 @@ export function useVoiceConversation(options: Options) {
 
     const current = sessionRef.current;
     if (!current || current.id !== snapshot.voiceSession?.id) return;
-    if (!current.paused && firstWakeRequest.current && snapshot.stage !== "error") {
+    if (
+      !current.paused &&
+      firstWakeRequest.current &&
+      snapshot.stage !== "error"
+    ) {
       const transcript = firstWakeRequest.current;
       firstWakeRequest.current = null;
       submit(current, transcript);
     }
     const reply = turnRef.current;
-    if (reply?.interrupted && (current.paused || ["replying", "error"].includes(snapshot.stage)))
+    if (
+      reply?.interrupted &&
+      (current.paused || ["replying", "error"].includes(snapshot.stage))
+    )
       saveTurn(null);
   }, [snapshot, restoring, conversationId, mode, sending, voiceBusy]);
 
@@ -221,9 +277,12 @@ export function useVoiceConversation(options: Options) {
   }, [turn, sending, voiceBusy]);
 
   const sessionStage =
-    activeSessionId && routeSessionId === activeSessionId ? snapshot?.stage : undefined;
+    activeSessionId && routeSessionId === activeSessionId
+      ? snapshot?.stage
+      : undefined;
   const error =
-    commandError || (sessionStage === "error" ? snapshot?.detail || "Falha no microfone." : "");
+    commandError ||
+    (sessionStage === "error" ? snapshot?.detail || "Falha no microfone." : "");
   const status = !active
     ? ""
     : active.paused
@@ -254,7 +313,11 @@ export function useVoiceConversation(options: Options) {
     changeMode(value: Mode) {
       if (value === mode) return;
       if (sessionRef.current) end();
-      if (voiceStage === "starting" || voiceStage === "recording" || voiceStage === "transcribing")
+      if (
+        voiceStage === "starting" ||
+        voiceStage === "recording" ||
+        voiceStage === "transcribing"
+      )
         voice.stop();
       setMode(value);
       savePreference("mode", value);

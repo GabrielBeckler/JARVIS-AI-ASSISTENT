@@ -28,11 +28,22 @@ export function createLocalChatInstructions(evidence?: {
   system?: object;
   hasWebSearch?: boolean;
 }): OllamaMessage;
-export function isModelInstalled(models: readonly OllamaModel[], requestedModel: string): boolean;
-export function toChatContext(messages: readonly StoredMessage[]): OllamaMessage[];
+export function isModelInstalled(
+  models: readonly OllamaModel[],
+  requestedModel: string,
+): boolean;
+export function toChatContext(
+  messages: readonly StoredMessage[],
+): OllamaMessage[];
 export function limitChatContext(
   messages: readonly StoredMessage[],
   maxChars?: number,
 ): OllamaMessage[];
-export function shouldUseFastMode(prompt: string, hasHistory?: boolean): boolean;
-export function resolveChatThinking(prompt: string, isDictated: boolean): false | undefined;
+export function shouldUseFastMode(
+  prompt: string,
+  hasHistory?: boolean,
+): boolean;
+export function resolveChatThinking(
+  prompt: string,
+  isDictated: boolean,
+): false | undefined;

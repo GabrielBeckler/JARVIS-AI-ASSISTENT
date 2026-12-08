@@ -46,30 +46,30 @@ export function LocalToolMessage({ result, onOpen, onChoose, choosingDisabled })
     null,
     createElement("p", null, summary),
     result.results.length > 0 &&
-      createElement(
-        "ul",
-        { className: "local-result-list" },
-        result.results.map((entry) =>
+    createElement(
+      "ul",
+      { className: "local-result-list" },
+      result.results.map((entry) =>
+        createElement(
+          "li",
+          { key: entry.path },
+          createElement("span", null, entry.label || (entry.kind === "directory" ? "Pasta: " : "Arquivo: ")),
+          createElement(LocalResultPath, { entry, onOpen }),
+          onChoose &&
           createElement(
-            "li",
-            { key: entry.path },
-            createElement("span", null, entry.label || (entry.kind === "directory" ? "Pasta: " : "Arquivo: ")),
-            createElement(LocalResultPath, { entry, onOpen }),
-            onChoose &&
-              createElement(
-                "button",
-                {
-                  type: "button",
-                  className: "local-result-select",
-                  disabled: choosingDisabled,
-                  "aria-label": `Selecionar ${entry.label ? `${entry.label}, ` : ""}${entry.path} para continuar o pedido`,
-                  onClick: () => onChoose(entry),
-                },
-                "Selecionar",
-              ),
+            "button",
+            {
+              type: "button",
+              className: "local-result-select",
+              disabled: choosingDisabled,
+              "aria-label": `Selecionar ${entry.label ? `${entry.label}, ` : ""}${entry.path} para continuar o pedido`,
+              onClick: () => onChoose(entry),
+            },
+            "Selecionar",
           ),
         ),
       ),
+    ),
     isRead && createElement(MarkdownMessage, { content: localResultText(result, false) }),
   );
 }

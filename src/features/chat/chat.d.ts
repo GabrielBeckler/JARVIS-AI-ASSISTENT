@@ -67,4 +67,6 @@ export function removeConversation(
   conversations: StoredConversation[],
   conversationId: string,
 ): StoredConversation[];
-export function exportConversationMarkdown(conversation: StoredConversation): string;
+export function exportConversationMarkdown(
+  conversation: StoredConversation,
+): string;

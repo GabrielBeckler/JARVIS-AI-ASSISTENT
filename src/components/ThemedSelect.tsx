@@ -112,12 +112,12 @@ export function ThemedSelect<T extends string>({
                   ? enabled.length - 1
                   : isOpen
                     ? Math.max(
-                        0,
-                        Math.min(
-                          enabled.length - 1,
-                          current + (event.key === "ArrowDown" ? 1 : -1),
-                        ),
-                      )
+                      0,
+                      Math.min(
+                        enabled.length - 1,
+                        current + (event.key === "ArrowDown" ? 1 : -1),
+                      ),
+                    )
                     : Math.max(0, current);
             setActiveValue(enabled[next]?.value ?? null);
           } else if (

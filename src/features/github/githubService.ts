@@ -31,7 +31,11 @@ type PollResult =
   | { status: "connected"; connection: GithubConnection };
 
 export const contributionLevels = [
-  "NONE", "FIRST_QUARTILE", "SECOND_QUARTILE", "THIRD_QUARTILE", "FOURTH_QUARTILE",
+  "NONE",
+  "FIRST_QUARTILE",
+  "SECOND_QUARTILE",
+  "THIRD_QUARTILE",
+  "FOURTH_QUARTILE",
 ] as const;
 export type ContributionLevel = (typeof contributionLevels)[number];
 export type ContributionDay = {
@@ -56,18 +60,26 @@ export const githubConnect = (clientId: string) =>
   invoke<GithubDevice>("github_connect", { clientId });
 export const githubPoll = () => invoke<PollResult>("github_poll");
 export const githubCancel = () => invoke<void>("github_cancel");
-export const githubDisconnect = () => invoke<GithubConnection>("github_disconnect");
+export const githubDisconnect = () =>
+  invoke<GithubConnection>("github_disconnect");
 export const githubCalendar = (year: number) =>
   invoke<ContributionCalendar>("github_calendar", { year });
 
 // A quick UI check. Rust validates and canonicalizes the address before making a request.
 export const looksLikeGithub = (value: string) =>
-  /^(?:https?:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)/i.test(value.trim());
+  /^(?:https?:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)/i.test(
+    value.trim(),
+  );
 
-const dateTimeFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+const dateTimeFormat = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short",
+  timeStyle: "short",
+});
 export function githubTime(value: number | string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Data indisponível" : dateTimeFormat.format(date);
+  return Number.isNaN(date.getTime())
+    ? "Data indisponível"
+    : dateTimeFormat.format(date);
 }
 
 export function githubError(error: unknown) {

@@ -203,11 +203,11 @@ export function planWebResearch(content, history, essay) {
   const focus =
     !essay && follow && previous
       ? compactTopic(
-          text.replace(
-            /^(?:agora[, ]+)?(?:continue|aprofunde|detalhe|amplie|retome|pode (?:aprofundar|continuar|detalhar|retomar))\s*(?:a pesquisa|essa pesquisa|sobre|os efeitos)?\s*/i,
-            "",
-          ),
-        ).slice(0, 75)
+        text.replace(
+          /^(?:agora[, ]+)?(?:continue|aprofunde|detalhe|amplie|retome|pode (?:aprofundar|continuar|detalhar|retomar))\s*(?:a pesquisa|essa pesquisa|sobre|os efeitos)?\s*/i,
+          "",
+        ),
+      ).slice(0, 75)
       : "";
   if (focus && (privateReference.test(plain) || /[\r\n]/.test(text))) return undefined;
   const suffix =

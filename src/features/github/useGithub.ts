@@ -34,13 +34,16 @@ export function useGithub() {
     }
   }, []);
 
-  const load = useCallback((verify = false) => {
-    if (!verify && loaded.current) return;
-    return perform(async () => {
-      setConnection(await githubConnection(verify));
-      loaded.current = true;
-    });
-  }, [perform]);
+  const load = useCallback(
+    (verify = false) => {
+      if (!verify && loaded.current) return;
+      return perform(async () => {
+        setConnection(await githubConnection(verify));
+        loaded.current = true;
+      });
+    },
+    [perform],
+  );
 
   useEffect(() => {
     if (!device) return;
@@ -49,7 +52,10 @@ export function useGithub() {
     const schedule = (seconds: number) => {
       // Check expiry at the deadline, even when the server raised the polling interval.
       const remaining = Math.max(0, device.expiresAt - Date.now());
-      timer = window.setTimeout(() => void poll(), Math.min(seconds * 1000, remaining));
+      timer = window.setTimeout(
+        () => void poll(),
+        Math.min(seconds * 1000, remaining),
+      );
     };
     const poll = async () => {
       try {
@@ -73,24 +79,32 @@ export function useGithub() {
   }, [device]);
 
   return {
-    connection, device, busy, error, load, setError,
-    connect: (clientId: string) => perform(async () => {
-      generation.current++;
-      setDevice(await githubConnect(clientId));
-    }),
-    cancel: () => perform(async () => {
-      generation.current++;
-      setDevice(undefined);
-      await githubCancel();
-      // A successful authorization may have arrived just before cancellation.
-      setConnection(await githubConnection());
-      loaded.current = true;
-    }),
-    disconnect: () => perform(async () => {
-      generation.current++;
-      setDevice(undefined);
-      setConnection(await githubDisconnect());
-      loaded.current = true;
-    }),
+    connection,
+    device,
+    busy,
+    error,
+    load,
+    setError,
+    connect: (clientId: string) =>
+      perform(async () => {
+        generation.current++;
+        setDevice(await githubConnect(clientId));
+      }),
+    cancel: () =>
+      perform(async () => {
+        generation.current++;
+        setDevice(undefined);
+        await githubCancel();
+        // A successful authorization may have arrived just before cancellation.
+        setConnection(await githubConnection());
+        loaded.current = true;
+      }),
+    disconnect: () =>
+      perform(async () => {
+        generation.current++;
+        setDevice(undefined);
+        setConnection(await githubDisconnect());
+        loaded.current = true;
+      }),
   };
 }

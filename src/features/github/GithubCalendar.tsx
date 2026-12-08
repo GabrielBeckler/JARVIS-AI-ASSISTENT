@@ -118,7 +118,7 @@ function CalendarGrid({ data }: { data: ContributionCalendar }) {
   const label = (day: (typeof days)[number]) => [
     dateFormat.format(new Date(day.date)),
     day.contributionCount.toLocaleString("pt-BR") +
-      (day.contributionCount === 1 ? " contribuição" : " contribuições"),
+    (day.contributionCount === 1 ? " contribuição" : " contribuições"),
   ].join(" · ");
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, day: (typeof days)[number]) {

@@ -27,7 +27,11 @@ export function useWorkspaceLayout() {
   });
   const [shellWidth, setShellWidth] = useState(() => window.innerWidth);
   const appShellRef = useRef<HTMLDivElement>(null);
-  const resizeStart = useRef<{ pointerId: number; x: number; width: number } | null>(null);
+  const resizeStart = useRef<{
+    pointerId: number;
+    x: number;
+    width: number;
+  } | null>(null);
 
   useEffect(() => {
     try {
@@ -51,15 +55,24 @@ export function useWorkspaceLayout() {
 
   const layoutWidths = clampLayoutWidths(preferredWidths, shellWidth);
 
-  const adjustRail = (area: ResizableArea, delta: number, start = layoutWidths) => {
+  const adjustRail = (
+    area: ResizableArea,
+    delta: number,
+    start = layoutWidths,
+  ) => {
     const key = area === "sidebar" ? "sidebarWidth" : "dashboardWidth";
     const resized = resizeLayoutArea(start, area, delta, shellWidth);
     setPreferredWidths((current) =>
-      current[key] === resized[key] ? current : { ...current, [key]: resized[key] },
+      current[key] === resized[key]
+        ? current
+        : { ...current, [key]: resized[key] },
     );
   };
 
-  const startResize = (area: ResizableArea, event: ReactPointerEvent<HTMLDivElement>) => {
+  const startResize = (
+    area: ResizableArea,
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
     if (event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     event.currentTarget.focus({ preventScroll: true });
@@ -67,11 +80,17 @@ export function useWorkspaceLayout() {
     resizeStart.current = {
       pointerId: event.pointerId,
       x: event.clientX,
-      width: area === "sidebar" ? layoutWidths.sidebarWidth : layoutWidths.dashboardWidth,
+      width:
+        area === "sidebar"
+          ? layoutWidths.sidebarWidth
+          : layoutWidths.dashboardWidth,
     };
   };
 
-  const resizeFromPointer = (area: ResizableArea, event: ReactPointerEvent<HTMLDivElement>) => {
+  const resizeFromPointer = (
+    area: ResizableArea,
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
     const start = resizeStart.current;
     if (!start || start.pointerId !== event.pointerId) return;
     const delta = (event.clientX - start.x) * (area === "sidebar" ? 1 : -1);
@@ -81,15 +100,24 @@ export function useWorkspaceLayout() {
     });
   };
 
-  const resizeFromKeyboard = (area: ResizableArea, event: ReactKeyboardEvent<HTMLDivElement>) => {
+  const resizeFromKeyboard = (
+    area: ResizableArea,
+    event: ReactKeyboardEvent<HTMLDivElement>,
+  ) => {
     const step = event.shiftKey ? 48 : 16;
     const direction = area === "sidebar" ? 1 : -1;
     if (event.key === "ArrowLeft") adjustRail(area, -step * direction);
     else if (event.key === "ArrowRight") adjustRail(area, step * direction);
     else if (event.key === "Home" || event.key === "End") {
       const limits = getLayoutLimits(layoutWidths, shellWidth)[area];
-      const width = area === "sidebar" ? layoutWidths.sidebarWidth : layoutWidths.dashboardWidth;
-      adjustRail(area, (event.key === "Home" ? limits.min : limits.max) - width);
+      const width =
+        area === "sidebar"
+          ? layoutWidths.sidebarWidth
+          : layoutWidths.dashboardWidth;
+      adjustRail(
+        area,
+        (event.key === "Home" ? limits.min : limits.max) - width,
+      );
     } else return;
     event.preventDefault();
   };
@@ -101,7 +129,8 @@ export function useWorkspaceLayout() {
   } as CSSProperties;
 
   function endResize(event: ReactPointerEvent<HTMLDivElement>) {
-    if (resizeStart.current?.pointerId === event.pointerId) resizeStart.current = null;
+    if (resizeStart.current?.pointerId === event.pointerId)
+      resizeStart.current = null;
   }
 
   return {

@@ -12,11 +12,11 @@ export function restoreConversations(saved, starter) {
         ...conversation,
         messages: Array.isArray(conversation.messages)
           ? conversation.messages.map((message, index) => ({
-              ...message,
-              id:
-                typeof message.id === "string" ? message.id : `${conversation.id}-legacy-${index}`,
-              delivery: message.delivery === "pending" ? "failed" : message.delivery,
-            }))
+            ...message,
+            id:
+              typeof message.id === "string" ? message.id : `${conversation.id}-legacy-${index}`,
+            delivery: message.delivery === "pending" ? "failed" : message.delivery,
+          }))
           : [],
       }));
   } catch {
@@ -29,11 +29,11 @@ export function updateMessage(messages, conversationId, messageId, changes) {
   return messages.map((conversation) =>
     conversation.id === conversationId
       ? {
-          ...conversation,
-          messages: conversation.messages.map((message) =>
-            message.id === messageId ? { ...message, ...changes } : message,
-          ),
-        }
+        ...conversation,
+        messages: conversation.messages.map((message) =>
+          message.id === messageId ? { ...message, ...changes } : message,
+        ),
+      }
       : conversation,
   );
 }

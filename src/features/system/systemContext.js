@@ -223,10 +223,10 @@ export function systemEvidence(fields, snapshot, now = Date.now()) {
         ? stale
           ? staleMetric
           : (snapshot.storage?.map((volume) => ({
-              volume: volume.label,
-              capacidade: metricText(volume.totalBytes),
-              disponivel: metricText(volume.availableBytes),
-            })) ?? "N/D (espaço em disco não consultado)")
+            volume: volume.label,
+            capacidade: metricText(volume.totalBytes),
+            disponivel: metricText(volume.availableBytes),
+          })) ?? "N/D (espaço em disco não consultado)")
         : undefined,
       observacaoArmazenamento: fields.storage
         ? "Valores por sistema de arquivos. A raiz e a pasta pessoal podem compartilhar capacidade. Preserve as unidades e não some os valores."
@@ -235,10 +235,10 @@ export function systemEvidence(fields, snapshot, now = Date.now()) {
         ? stale
           ? staleMetric
           : snapshot.battery?.map((battery) => ({
-              bateria: battery.name,
-              carga: metricText(battery.chargePercent),
-              estado: battery.status ?? "N/D (estado não exposto pelo sistema)",
-            })) || "N/D (nenhuma bateria acessível)"
+            bateria: battery.name,
+            carga: metricText(battery.chargePercent),
+            estado: battery.status ?? "N/D (estado não exposto pelo sistema)",
+          })) || "N/D (nenhuma bateria acessível)"
         : undefined,
       rede: fields.network
         ? stale

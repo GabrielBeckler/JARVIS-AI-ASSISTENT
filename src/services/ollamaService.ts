@@ -1,6 +1,9 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { EssayRequest } from "../features/chat/essayRequest.js";
-import type { ResearchPlan, WebSource } from "../features/web-search/webSearch.js";
+import type {
+  ResearchPlan,
+  WebSource,
+} from "../features/web-search/webSearch.js";
 
 export type OllamaErrorKind =
   | "configuration"
@@ -14,9 +17,16 @@ export type OllamaErrorKind =
   | "cancelled"
   | "web_search"
   | "essay";
-export type OllamaError = { kind: OllamaErrorKind; message: string; status: number | null };
+export type OllamaError = {
+  kind: OllamaErrorKind;
+  message: string;
+  status: number | null;
+};
 export type OllamaModel = { name: string; model?: string | null };
-export type OllamaMessage = { role: "system" | "user" | "assistant"; content: string };
+export type OllamaMessage = {
+  role: "system" | "user" | "assistant";
+  content: string;
+};
 export type OllamaChatCompletion = {
   model: string;
   content: string;
@@ -28,13 +38,22 @@ export type OllamaChatCompletion = {
   evalCount: number | null;
   sources?: WebSource[];
   notice?: string | null;
-  timings?: { searchMs: number | null; contextMs: number; generationMs: number };
+  timings?: {
+    searchMs: number | null;
+    contextMs: number;
+    generationMs: number;
+  };
 };
 
 export type OllamaRequest = { completion: Promise<OllamaChatCompletion> };
 
 export function normalizeOllamaError(error: unknown): OllamaError {
-  if (error && typeof error === "object" && "kind" in error && "message" in error) {
+  if (
+    error &&
+    typeof error === "object" &&
+    "kind" in error &&
+    "message" in error
+  ) {
     const value = error as Partial<OllamaError>;
     return {
       kind:

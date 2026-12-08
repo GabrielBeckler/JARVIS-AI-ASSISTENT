@@ -11,7 +11,10 @@ type ChatPlan = {
   research?: ResearchPlan;
   essay?: EssayRequest;
 };
-export function planChatRequest(content: string, history: readonly StoredMessage[]): ChatPlan;
+export function planChatRequest(
+  content: string,
+  history: readonly StoredMessage[],
+): ChatPlan;
 export function prepareChatRequest(
   content: string,
   history: readonly StoredMessage[],

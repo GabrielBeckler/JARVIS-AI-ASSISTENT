@@ -15,6 +15,7 @@
   margin: 3px 0;
   color: var(--accent);
   font: 600 16px var(--font-code);
+  -webkit-user-select: all;
   user-select: all;
 }
 
@@ -114,10 +115,18 @@ button.github-calendar-day {
   cursor: pointer;
 }
 
-.github-calendar-day[data-level="FIRST_QUARTILE"] { background: #146344; }
-.github-calendar-day[data-level="SECOND_QUARTILE"] { background: #168755; }
-.github-calendar-day[data-level="THIRD_QUARTILE"] { background: #0caa60; }
-.github-calendar-day[data-level="FOURTH_QUARTILE"] { background: var(--accent); }
+.github-calendar-day[data-level="FIRST_QUARTILE"] {
+  background: #146344;
+}
+.github-calendar-day[data-level="SECOND_QUARTILE"] {
+  background: #168755;
+}
+.github-calendar-day[data-level="THIRD_QUARTILE"] {
+  background: #0caa60;
+}
+.github-calendar-day[data-level="FOURTH_QUARTILE"] {
+  background: var(--accent);
+}
 .github-calendar-day:focus-visible {
   position: relative;
   z-index: 1;

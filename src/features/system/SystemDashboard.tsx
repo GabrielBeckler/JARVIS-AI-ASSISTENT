@@ -271,8 +271,8 @@ export function SystemDashboard() {
         reason={
           gpu
             ? [reasonText(gpu.usagePercent), reasonText(gpu.vramUsedBytes)]
-                .filter(Boolean)
-                .join(" · ")
+              .filter(Boolean)
+              .join(" · ")
             : ""
         }
         percent={gpuUsage}

@@ -64,10 +64,10 @@ button {
   display: grid;
   width: 100%;
   min-width: 0;
-  grid-template-columns: var(--sidebar-width, 238px) 7px minmax(420px, 1fr) 7px var(
-      --dashboard-width,
-      304px
-    );
+  grid-template-columns: var(--sidebar-width, 238px) 7px minmax(
+      420px,
+      1fr
+    ) 7px var(--dashboard-width, 304px);
   grid-template-rows: minmax(0, 1fr);
   height: 100%;
   min-height: 0;
@@ -1092,7 +1092,12 @@ button {
   flex: 1;
   margin: 0;
   appearance: none;
-  background: linear-gradient(to right, var(--accent) var(--voice-volume), var(--border-strong) var(--voice-volume)) center / 100% 4px no-repeat;
+  background: linear-gradient(
+      to right,
+      var(--accent) var(--voice-volume),
+      var(--border-strong) var(--voice-volume)
+    )
+    center / 100% 4px no-repeat;
   cursor: pointer;
 }
 .voice-volume input::-webkit-slider-thumb {
@@ -1156,7 +1161,8 @@ button {
   inset-inline-start: 16px;
   background: var(--canvas);
 }
-.wake-toggle:is([data-state="pending"], [data-state="error"]) .wake-track::after {
+.wake-toggle:is([data-state="pending"], [data-state="error"])
+  .wake-track::after {
   inset-inline-start: 9px;
   background: var(--peach);
 }
