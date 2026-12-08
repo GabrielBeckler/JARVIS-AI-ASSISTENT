@@ -24,7 +24,7 @@ export function projectRequestFor(input, projects, activeId) {
     .replace(/\s*,?\s+por favor[.!?]*$/, "")
     .replace(/[.!?]+$/, "");
   const code = text.match(
-    /^(?:abra|abre|abrir)\s+(.+?)\s+(?:no|pelo|usando o)\s+(?:vs\s*code|visual studio code)$/,
+    /^(?:abra|abre|abrir|inicie|iniciar)\s+(.+?)(?:\s+(?:no|pelo|usando o)\s+(?:vs\s*code|visual studio code))?$/,
   );
   const read = text.match(
     /^(?:leia|ler|mostre)\s+(?:o\s+)?readme(?:\.md)?\s+((?:d[eo]|des[st]e)\s+.+)$/,
@@ -33,8 +33,16 @@ export function projectRequestFor(input, projects, activeId) {
 
   const action = code ? "open_code" : "read_readme";
   const raw = (code?.[1] ?? read[1]).replace(/^[“"‘']|[”"’']$/g, "");
-  const current =
-    /^(?:(?:o|meu|este|esse|deste|desse|do)\s+)?projeto(?:\s+(?:atual|ativo))?$/.test(raw);
+  const projectCommand = (code || read) && /^(?:(?:o|meu|este|esse|deste|desse|do)\s+)?projeto(?:\s+(?:atual|ativo))?$/.test(raw);
+  // An unqualified "open [name]" is a project command only when the name
+  // resolves in the local catalog. This leaves folders, apps and browser
+  // requests to their existing routers.
+  const projectNameCommand = code && /^(?:o\s+)?projeto\s+/.test(raw);
+  if (code && !projectCommand && !projectNameCommand) {
+    const key = projectKey(raw.replace(/^o\s+/, ""));
+    if (!projects.some((item) => projectKey(item.name) === key || (key.length >= 3 && projectKey(item.name).startsWith(key)))) return null;
+  }
+  const current = Boolean(projectCommand);
   if (current) {
     const project = projects.find((item) => item.id === activeId);
     if (project) return { action, projects: [project], choose: false };
@@ -53,12 +61,17 @@ export function projectRequestFor(input, projects, activeId) {
     .replace(/^[“"‘']|[”"’']$/g, "");
   const key = projectKey(name);
   if (!key || name.includes("/") || name.includes("\\")) return null;
-  const exact = projects.filter((item) => projectKey(item.name) === key);
+  const literal = projects.filter((item) => fold(item.name) === fold(name));
+  const exact = literal.length ? literal : projects.filter((item) => projectKey(item.name) === key);
   if (exact.length === 1) return { action, projects: exact, choose: false };
   const similar = exact.length
     ? exact
     : projects.filter((item) => key.length >= 3 && projectKey(item.name).startsWith(key));
-  if (!similar.length) return null;
+  if (!similar.length) {
+    if (projectNameCommand)
+      return { action, projects: [], choose: true, message: `Não encontrei o projeto “${name}”. Confira o nome ou cadastre a pasta do projeto.` };
+    return null;
+  }
   return {
     action,
     projects: similar,

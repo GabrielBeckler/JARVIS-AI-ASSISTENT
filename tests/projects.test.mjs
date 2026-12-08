@@ -34,11 +34,24 @@ test("resolve o projeto vinculado individualmente para VS Code e README", () => 
   assert.equal(projectRequestFor("Abra este projeto no VS Code.", [], 99).choose, true);
 });
 
+test("abre projeto atual por contexto e nomes explícitos sem usar vínculo de outra conversa", () => {
+  const all = [first, second, archived];
+  assert.deepEqual(projectRequestFor("abrir projeto", all, second.id), {
+    action: "open_code", projects: [second], choose: false,
+  });
+  assert.deepEqual(projectRequestFor("Abrir OdontoFlow", all), {
+    action: "open_code", projects: [first], choose: false,
+  });
+  assert.equal(projectRequestFor("abrir projeto", all).choose, true);
+  assert.equal(projectRequestFor("abrir pasta Downloads", all), null);
+  assert.equal(projectRequestFor("abrir projeto ausente", all).projects.length, 0);
+});
+
 test("reconhece nomes cadastrados, oferece opções e preserva pedidos de outros roteadores", () => {
   assert.deepEqual(projectRequestFor("Abra o OdontoFlow no VS Code", [first]).projects, [first]);
   assert.deepEqual(projectRequestFor("Abra “Índice” no VS Code.", [archived]).projects, [archived]);
   assert.equal(projectRequestFor("Leia o README do projeto OdontoFlow", [first]).action, "read_readme");
-  assert.equal(projectRequestFor("Abra OdontoFlow no VS Code", [first, second]).choose, true);
+  assert.deepEqual(projectRequestFor("Abra OdontoFlow no VS Code", [first, second]).projects, [first]);
   assert.equal(projectRequestFor("Abra Odonto no VS Code", [first]).choose, true);
   assert.equal(projectRequestFor("Abra /tmp/OdontoFlow no VS Code", [first]), null);
   assert.equal(projectRequestFor("Abra outro no VS Code", [first]), null);
