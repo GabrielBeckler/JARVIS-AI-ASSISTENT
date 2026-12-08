@@ -23,6 +23,7 @@ type Props = {
   onSend: (event?: FormEvent<HTMLFormElement>) => void;
   onCancel: () => void;
   onJumpToLatest: () => void;
+  onOpenVoiceView: () => void;
 };
 
 export function ChatComposer({
@@ -43,6 +44,7 @@ export function ChatComposer({
   onSend,
   onCancel,
   onJumpToLatest,
+  onOpenVoiceView,
 }: Props) {
   const cancelLabel = isRunningCommand
     ? "Interromper comando"
@@ -112,6 +114,7 @@ export function ChatComposer({
           restoring={isRestoring}
           sending={isSending}
           hasDraft={Boolean(draft.trim() && isDictatedDraft)}
+          onOpenVoiceView={onOpenVoiceView}
         />
         <p className="privacy-note">
           {draftUsesBrowser

@@ -93,6 +93,7 @@ import { getSystemSnapshot } from "../features/system/systemMonitor";
 import { useLocalVoice } from "../features/voice/useLocalVoice";
 import { useVoiceConversation, type SpokenRequest } from "../features/voice/useVoiceConversation";
 import { useWakeWord } from "../features/voice/useWakeWord";
+import { VoiceConversationView } from "../features/voice/VoiceConversationView";
 import { ProjectChatLink } from "../features/projects/ProjectChatLink";
 import { useGithub } from "../features/github/useGithub";
 import { projectRequestFor } from "../features/projects/projectIntent.js";
@@ -179,6 +180,7 @@ function App() {
   });
   const [panel, setPanel] = useState<DashboardTab>("system");
   const [view, setView] = useState<"chat" | "projects">("chat");
+  const [textVoiceFor, setTextVoiceFor] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const projects = useProjects(chatStoreStatus !== "checking");
   const github = useGithub();
@@ -214,6 +216,7 @@ function App() {
   const preserveLegacyCopyRef = useRef(false);
   const statusCheckRef = useRef(0);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const voiceTitle = useRef<HTMLHeadingElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const focusNewConversationRef = useRef(false);
   const messageListRef = useRef<HTMLDivElement>(null);
@@ -273,6 +276,43 @@ function App() {
   const renameValidation = renameDialog ? validateConversationTitle(renameDialog.value) : null;
   const activeRequestId = activeRequests[active.id];
   const activeStream = streamingByConversation[active.id];
+  const voiceConversation = useVoiceConversation({
+    conversationId: active.id,
+    restoring,
+    sending: Boolean(activeRequestId),
+    voice,
+    wake,
+    onDraft: (id, text) =>
+      acceptDictation(conversations.some((item) => item.id === id) ? id : active.id, text),
+    onRequest: (request) => {
+      if (
+        active.id !== request.conversationId ||
+        restoring ||
+        activeRequestsRef.current.has(active.id)
+      )
+        return false;
+      void sendMessage(undefined, undefined, undefined, request);
+      return true;
+    },
+    onCancel: (id, requestId) => cancelGeneration(id, requestId),
+  });
+  const showVoiceView = view === "chat" && voiceConversation.mode === "conversation" &&
+    textVoiceFor !== active.id;
+  const previousCenter = useRef({ view, showVoiceView, id: active.id });
+
+  useLayoutEffect(() => {
+    const previous = previousCenter.current;
+    previousCenter.current = { view, showVoiceView, id: active.id };
+    if (previous.view === "chat" && view === "chat" && previous.id === active.id &&
+        previous.showVoiceView !== showVoiceView) {
+      (showVoiceView ? voiceTitle.current : textarea.current)?.focus({ preventScroll: true });
+    }
+  }, [view, showVoiceView, active.id]);
+
+  useLayoutEffect(() => {
+    if (textVoiceFor && (textVoiceFor !== active.id || voiceConversation.mode === "dictation"))
+      setTextVoiceFor(null);
+  }, [active.id, textVoiceFor, voiceConversation.mode]);
   const syncScrollPosition = useCallback(
     (conversationId: string, list: HTMLDivElement) => {
       const position = captureScrollPosition(list);
@@ -402,13 +442,13 @@ function App() {
     if (!list) return;
     list.scrollTop = restoreScrollTop(list, scrollPositionsRef.current.get(active.id));
     syncScrollPosition(active.id, list);
-  }, [view, activeId, active.messages.length, activeStream?.content, syncScrollPosition]);
+  }, [view, showVoiceView, activeId, active.messages.length, activeStream?.content, syncScrollPosition]);
 
   useLayoutEffect(() => {
     if (!focusNewConversationRef.current) return;
     focusNewConversationRef.current = false;
-    textarea.current?.focus({ preventScroll: true });
-  }, [activeId]);
+    (showVoiceView ? voiceTitle.current : textarea.current)?.focus({ preventScroll: true });
+  }, [activeId, showVoiceView]);
 
   const dismissConversationMenu = useCallback(
     (restoreFocus: boolean) => {
@@ -428,7 +468,7 @@ function App() {
     });
     observer.observe(list);
     return () => observer.disconnect();
-  }, [view, active.id, active.messages.length > 0, syncScrollPosition]);
+  }, [view, showVoiceView, active.id, active.messages.length > 0, syncScrollPosition]);
 
   const rememberMessageScroll = () => {
     const list = messageListRef.current;
@@ -460,7 +500,7 @@ function App() {
 
   useLayoutEffect(() => {
     if (view === "chat") resizeComposerTextarea();
-  }, [draft, view, resizeComposerTextarea]);
+  }, [draft, view, showVoiceView, resizeComposerTextarea]);
 
   useEffect(() => {
     const field = textarea.current;
@@ -473,7 +513,7 @@ function App() {
     });
     observer.observe(field);
     return () => observer.disconnect();
-  }, [resizeComposerTextarea]);
+  }, [view, showVoiceView, resizeComposerTextarea]);
 
   useLayoutEffect(() => {
     if (view !== "chat" || !messageListRef.current) return;
@@ -489,7 +529,7 @@ function App() {
         return { ...items, [conversationId]: { ...current, firstContentMs } };
       });
     }
-  }, [view, activeId, streamingByConversation]);
+  }, [view, showVoiceView, activeId, streamingByConversation]);
 
   const checkOllama = useCallback(async () => {
     const checkId = ++statusCheckRef.current;
@@ -1526,29 +1566,8 @@ function App() {
     }
   }, [active.id]);
 
-  const voiceConversation = useVoiceConversation({
-    conversationId: active.id,
-    restoring,
-    sending: Boolean(activeRequestId),
-    voice,
-    wake,
-    onDraft: (id, text) =>
-      acceptDictation(conversations.some((item) => item.id === id) ? id : active.id, text),
-    onRequest: (request) => {
-      if (
-        active.id !== request.conversationId ||
-        restoring ||
-        activeRequestsRef.current.has(active.id)
-      )
-        return false;
-      void sendMessage(undefined, undefined, undefined, request);
-      return true;
-    },
-    onCancel: cancelGeneration,
-  });
-
   return (
-    <div className="app-shell" ref={appShellRef} style={layoutStyle}>
+    <div className={`app-shell${showVoiceView ? " show-voice-view" : ""}`} ref={appShellRef} style={layoutStyle}>
       <ConversationSidebar
         conversations={conversations}
         activeId={activeId}
@@ -1642,7 +1661,22 @@ function App() {
             />
           </Suspense>
         )}
-        <section hidden={view !== "chat"} className={`chat-view ${active?.messages.length ? "has-messages" : ""}`}>
+        {showVoiceView && (
+          <VoiceConversationView
+            key={active.id}
+            titleRef={voiceTitle}
+            messages={active.messages}
+            stream={activeStream?.requestId === activeRequestId ? activeStream : undefined}
+            requestError={errorsByConversation[active.id]}
+            onShowChat={() => setTextVoiceFor(active.id)}
+            voice={voice}
+            conversation={voiceConversation}
+            wake={wake}
+            restoring={restoring}
+            sending={Boolean(activeRequestId)}
+          />
+        )}
+        {view === "chat" && !showVoiceView && <section className={`chat-view ${active?.messages.length ? "has-messages" : ""}`}>
           {!active?.messages.length ? (
             <div className="welcome-wrap">
               <div className="welcome-mark">
@@ -1787,8 +1821,9 @@ function App() {
               else if (activeRequestId) cancelGeneration(active.id, activeRequestId);
             }}
             onJumpToLatest={jumpToLatest}
+            onOpenVoiceView={() => setTextVoiceFor(null)}
           />
-        </section>
+        </section>}
       </main>
 
       <div

@@ -247,6 +247,7 @@ export function useVoiceConversation(options: Options) {
     active: Boolean(active),
     paused: Boolean(active?.paused),
     answering: Boolean(turn && !turn.interrupted),
+    sessionStage,
     error,
     status,
     policy,

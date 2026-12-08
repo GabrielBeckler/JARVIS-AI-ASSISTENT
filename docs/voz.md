@@ -61,6 +61,33 @@ Na leitura, o J usa o texto dos títulos, listas e links, omite emojis e anuncia
 
 O controle **Volume da voz do J** é salvo neste dispositivo e vale a partir da próxima reprodução ou do próximo trecho. Em 100%, o J reproduz o sinal original. Se o volume estiver baixo em 100%, confira o fluxo **Aurion** e o dispositivo de saída no painel de som enquanto a voz está tocando.
 
+## Tela de conversa por voz
+
+No chat, escolha **Conversa por voz** para abrir a tela da esfera. Use **Iniciar conversa** para abrir o microfone e **Encerrar conversa** para terminar a sessão. **Abrir chat** mostra a conversa textual e mantém a sessão ativa. No chat, **Abrir tela de voz** volta à esfera. Trocar de conversa encerra a sessão anterior.
+
+**Legendas** mostra a mensagem enviada e a resposta mais recente, com indicações para trechos em andamento e mensagens interrompidas ou com falha. O histórico completo continua no chat. Abra **Configurações de voz** para acessar voz, volume, política de interrupção e escuta por “Jota”. A política de interrupção pode ser alterada entre sessões.
+
+| Estado | Esfera |
+| --- | --- |
+| Aguardando início ou preparando o microfone | Halo discreto. A esfera fica estática antes de iniciar a sessão. |
+| Ouvindo | O halo se abre suavemente e os fluxos internos se deslocam mais. |
+| Transcrevendo | Os fluxos se movem mais depressa em uma área menor. |
+| Pensando ou preparando a síntese | As manchas mudam de posição lentamente. |
+| Pesquisa, geração ou ferramenta | O estado exibe a etapa reportada pelo chat e os fluxos ficam mais pronunciados. |
+| Falando | Os fluxos e o halo ganham intensidade durante a reprodução. |
+| Microfone pausado | O brilho diminui e a esfera para entre respostas. Durante uma resposta, o aviso de microfone pausado aparece junto ao estado da resposta. |
+| Erro | A esfera fica estática, com contorno em pêssego e mensagem de erro em texto. |
+
+A esfera combina gradientes CSS com uma textura em Canvas 2D reaproveitada ao mover a camada. As atualizações são espaçadas por pelo menos 80 ms. O worker do PipeWire usa a energia do sinal internamente para detectar fala. O frontend recebe eventos de captura, transcrição e reprodução sem receber níveis de volume, por isso a esfera responde aos estados do aplicativo. A tela usa a mesma captura e a mesma reprodução da sessão de voz.
+
+O movimento é suspenso quando a janela perde o foco ou a página fica oculta. A preferência do sistema por movimento reduzido mantém a esfera estática. Em janelas menores, áreas laterais são recolhidas conforme a largura, e os controles podem ser acessados rolando a tela.
+
+### Validação da tela
+
+Os testes Node cobrem a seleção de estados a partir dos eventos de voz e do chat. A interface foi exercitada no WebView do Tauri em Wayland virtual com Vosk, Whisper, Ollama e Piper, entrada sintética e saída simulada. O WebKit também foi testado com Tab, Enter e janelas estreitas. O teste de movimento reduzido ativou a regra CSS em isolamento, pois a sessão virtual não propagou a preferência do sistema. Microfone e saída físicos ficaram fora do ensaio.
+
+Em 3 de dezembro de 2026, uma amostra de quatro segundos por condição, durante a escuta sem geração, registrou 26,9% de um núcleo de CPU para os processos do J e do WebKit com a esfera animada e 0,7% com a animação suspensa. A leitura veio dos contadores de CPU de `/proc` em uma sessão Wayland virtual com o renderizador DMA-BUF desativado. A mediana de 90 intervalos de `requestAnimationFrame` foi de 16 ms e 11 ms, respectivamente. O ensaio mede o agendamento da interface, com a textura atualizada a cada 80 ms. VRAM e latência de geração sob carga simultânea ficaram fora da medição.
+
 ## Instalar o Vosk e ativar a escuta por “Jota”
 
 A escuta por nome começa pausada. Instale o Whisper como descrito acima e adicione o detector no mesmo diretório de voz. Os comandos usam Python, curl e unzip. No Fedora, instale `unzip` com `sudo dnf install unzip` se ele estiver ausente.
